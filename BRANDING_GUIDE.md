@@ -1,24 +1,40 @@
-# ANNUMSX2 Android branding patch
+# ANNUMSX2 Branding Guide
 
-Repository: ANNIX-AMMU/ANNUMSX2
-Branch: enumsx2-a67l-blu-optimizations
+## Public identity
 
-## Replace this file
+**ANNUMSX2**  
+<small>community fork</small>
 
-`platforms/android/app/src/main/res/values/strings.xml`
+The product name is ANNUMSX2. User-facing UI, package labels, release artifacts, launcher names, About/branding surfaces, and Apple bundle presentation should use ANNUMSX2.
 
-with the included `strings.xml`.
+The secondary branding line is exactly:
 
-This changes the Android launcher/app label to ANNUMSX2 and the nightly label to ANNUMSX2 Nightly.
+`community fork`
 
-## Deliberately unchanged for now
+Render it below ANNUMSX2 in a smaller, lower-emphasis type size wherever a two-line brand lockup is available.
 
-- applicationId remains `com.armsx2`
-- Kotlin/Java package paths remain `com.armsx2`
-- native namespaces remain unchanged
+## Compatibility rule
 
-Changing those identifiers is a much larger migration and is unnecessary just to brand the installed app. Keeping them stable reduces compile/regression risk while the fork is under active development.
+Do not mechanically rename internal ARMSX2/PCSX2 C++, CMake, Kotlin/Java namespaces, exported targets, JIT symbols, compatibility keys, or upstream protocol identifiers. Those are implementation interfaces, not visible branding, and mass-renaming them creates unnecessary merge/build risk.
 
-Suggested commit:
+## Platform identity
 
-`ANNUMSX2: update Android app branding`
+- Android regular label: `ANNUMSX2`
+- Android nightly label: `ANNUMSX2 Nightly`
+- Android subtitle resource: `community fork`
+- iOS/iPadOS display name: `ANNUMSX2`
+- iOS bundle ID default: `com.annumsx2.ios`
+- Mac Catalyst bundle ID default: `com.annumsx2.macos`
+- Debian package display name: `ANNUMSX2`
+- Release artifacts: prefix with `ANNUMSX2`
+
+## UI lockup
+
+Preferred visual hierarchy:
+
+```
+ANNUMSX2
+community fork
+```
+
+The subtitle should be visibly smaller than the ANNUMSX2 wordmark. Do not capitalize it as “Community Fork” in the primary lockup.
