@@ -1,0 +1,145 @@
+name: ANNUMSX2 Experimental Test Steam Deck AppImage
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/core-20261130]
+    paths:
+      - 'pcsx2/**'
+      - 'pcsx2-qt/**'
+      - 'common/**'
+      - 'cmake/**'
+      - '3rdparty/**'
+      - 'bin/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/annumsx2-steamdeck.yml'
+      - '.github/workflows/scripts/linux/**'
+      - '.github/workflows/scripts/common/*.patch'
+      - 'tests/core/test_vif_mask_codegen.py'
+permissions:
+  contents: read
+concurrency:
+  group: annumsx2-steamdeck-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  appimage:
+    name: Steam Deck x86-64 Experimental Test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      CC: clang-17
+      CXX: clang++-17
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+      APPIMAGE_ARCH: x86_64
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install native x86-64 build tools
+        run: |
+          set -euo pipefail
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          sudo add-apt-repository -n 'deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main'
+          sudo apt-get update
+          sudo apt-get install -y build-essential g++-12 clang-17 lld-17 llvm-17 ninja-build pkg-config nasm ccache patchelf desktop-file-utils python3-pip curl wget unzip zip \
+            libasound2-dev libaio-dev libcurl4-openssl-dev libdbus-1-dev libdecor-0-dev libegl-dev libevdev-dev libfontconfig-dev libfreetype-dev libfuse2 libgtk-3-dev libgudev-1.0-dev \
+            libharfbuzz-dev libinput-dev libopengl-dev libopus-dev libpcap-dev libpipewire-0.3-dev libpulse-dev libssl-dev libudev-dev libva-dev libwayland-dev libx11-dev libx11-xcb-dev libx264-dev \
+            libxcb1-dev libxcb-composite0-dev libxcb-cursor-dev libxcb-damage0-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-present-dev libxcb-randr0-dev \
+            libxcb-render0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev libxext-dev libxkbcommon-x11-dev libxrandr-dev wayland-protocols zlib1g-dev extra-cmake-modules
+          python3 -m pip install --user cmake==3.31.6
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Restore x86-64 dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: ~/annumsx2-deps-x64
+          key: steamdeck-jammy-x64-clang17-deps-${{ hashFiles('.github/workflows/scripts/linux/build-dependencies-qt.sh', '.github/workflows/scripts/common/*.patch') }}
+      - name: Build dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: .github/workflows/scripts/linux/build-dependencies-qt.sh "$HOME/annumsx2-deps-x64"
+      - name: Test VIF mask regression
+        run: python3 tests/core/test_vif_mask_codegen.py --compiler clang++-17
+      - name: Fetch game patches
+        run: curl --fail --location --retry 3 -o bin/resources/patches.zip https://github.com/isztldav/pcsx2_patches/releases/download/latest/patches.zip
+      - name: Configure multi-ISA x86-64 core
+        run: |
+          cmake -S . -B build-steamdeck -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$HOME/annumsx2-deps-x64" \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
+            -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=lld-17 \
+            -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=lld-17 \
+            -DDISABLE_ADVANCE_SIMD=ON -DENABLE_SETCAP=OFF -DENABLE_QT_DEBUGGER=OFF
+      - name: Build emulator
+        run: cmake --build build-steamdeck --parallel 4
+      - name: Package Steam Deck AppImage
+        env:
+          APP_DISPLAY_NAME: ANNUMSX2 Experimental Test
+        run: |
+          set -euo pipefail
+          NAME="ANNUMSX2-Experimental-Test-SteamDeck-x86_64-${GITHUB_SHA::8}"
+          APP_ICON_SOURCE="$GITHUB_WORKSPACE/bin/resources/AMSX2.png" \
+            .github/workflows/scripts/linux/appimage-qt.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/build-steamdeck" "$HOME/annumsx2-deps-x64" "$NAME"
+          mkdir -p dist
+          mv "$NAME.AppImage" dist/
+          cp docs/STEAM_DECK_EXPERIMENTAL.md dist/README-Steam-Deck.txt
+      - name: Verify architecture and baseline, smoke test
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct, subprocess, re
+          app=Path('build-steamdeck/bin/armsx2-qt').read_bytes()
+          assert app[:4]==b'\x7fELF' and app[4]==2 and struct.unpack_from('<H',app,18)[0]==62
+          for p in Path('ARMSX2.AppDir').rglob('*'):
+              if not p.is_file() or p.is_symlink(): continue
+              with p.open('rb') as f: magic=f.read(4)
+              if magic!=b'\x7fELF': continue
+              info=subprocess.check_output(['readelf','--version-info',str(p)],text=True)
+              needed=[tuple(map(int,v.split('.'))) for v in re.findall(r'GLIBC_([0-9]+\.[0-9]+(?:\.[0-9]+)?)',info)]
+              assert all(v <= (2,35) for v in needed), f'{p} requires newer glibc: {max(needed)}'
+          print('PASS ELF x86-64 and glibc <= 2.35')
+          PY
+          IMAGE=$(find dist -maxdepth 1 -name '*.AppImage' -print -quit)
+          chmod +x "$IMAGE"
+          QT_QPA_PLATFORM=offscreen "$IMAGE" -version 2>&1 | tee dist/version-check.txt
+          grep -F 'ANNUMSX2 Experimental Test' dist/version-check.txt
+          (cd dist && sha256sum -- *.AppImage > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANNUMSX2-Experimental-Test-SteamDeck-x86_64-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+  release:
+    name: Publish Steam Deck Experimental Test
+    needs: appimage
+    if: github.repository == 'ANNIX-AMMU/ANNUMSX2' && github.ref == 'refs/heads/experimental/core-20261130'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ANNUMSX2-Experimental-Test-SteamDeck-x86_64-${{ github.sha }}
+          path: dist
+      - name: Publish labelled prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          TAG="experimental-steamdeck-20261130-${GITHUB_SHA::8}"
+          RELEASES=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp)
+          COUNT=$(jq --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | length' <<< "$RELEASES")
+          if [ "$COUNT" = 0 ]; then
+            gh release create "$TAG" dist/*.AppImage dist/SHA256SUMS dist/README-Steam-Deck.txt \
+              --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'ANNUMSX2 Experimental Test - Steam Deck AppImage' --notes-file docs/STEAM_DECK_EXPERIMENTAL.md
+          else
+            VALID=$(jq --arg tag "$TAG" --arg sha "$GITHUB_SHA" '[.[][] | select(.tag_name == $tag and .prerelease == true and .target_commitish == $sha)] | length' <<< "$RELEASES")
+            test "$VALID" = 1
+            gh release upload "$TAG" dist/*.AppImage dist/SHA256SUMS dist/README-Steam-Deck.txt --clobber
+          fi

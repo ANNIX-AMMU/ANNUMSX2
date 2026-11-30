@@ -47,22 +47,28 @@ declare -a MANUAL_LIBS=(
 
 set -e
 
-LINUXDEPLOY=./linuxdeploy-aarch64.AppImage
-LINUXDEPLOY_PLUGIN_QT=./linuxdeploy-plugin-qt-aarch64.AppImage
-APPIMAGETOOL=./appimagetool-aarch64.AppImage
+# Packaging tools must run on the build host and match the target AppImage.
+case "${APPIMAGE_ARCH:-$(uname -m)}" in
+    x86_64|amd64) APPIMAGE_ARCH=x86_64 ;;
+    aarch64|arm64) APPIMAGE_ARCH=aarch64 ;;
+    *) echo "Unsupported AppImage architecture" >&2; exit 1 ;;
+esac
+LINUXDEPLOY=./linuxdeploy-${APPIMAGE_ARCH}.AppImage
+LINUXDEPLOY_PLUGIN_QT=./linuxdeploy-plugin-qt-${APPIMAGE_ARCH}.AppImage
+APPIMAGETOOL=./appimagetool-${APPIMAGE_ARCH}.AppImage
 
 if [ ! -f "$LINUXDEPLOY" ]; then
-	"$PCSX2DIR/tools/retry.sh" wget -O "$LINUXDEPLOY" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage
+	"$PCSX2DIR/tools/retry.sh" wget -O "$LINUXDEPLOY" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${APPIMAGE_ARCH}.AppImage
 	chmod +x "$LINUXDEPLOY"
 fi
 
 if [ ! -f "$LINUXDEPLOY_PLUGIN_QT" ]; then
-	"$PCSX2DIR/tools/retry.sh" wget -O "$LINUXDEPLOY_PLUGIN_QT" https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage
+	"$PCSX2DIR/tools/retry.sh" wget -O "$LINUXDEPLOY_PLUGIN_QT" https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${APPIMAGE_ARCH}.AppImage
 	chmod +x "$LINUXDEPLOY_PLUGIN_QT"
 fi
 
 if [ ! -f "$APPIMAGETOOL" ]; then
-	"$PCSX2DIR/tools/retry.sh" wget -O "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-aarch64.AppImage
+	"$PCSX2DIR/tools/retry.sh" wget -O "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage
 	chmod +x "$APPIMAGETOOL"
 fi
 
@@ -99,8 +105,9 @@ for i in $(find "$DEPSDIR" -iname '*.so'); do
 done
 
 echo "Copying desktop file..."
-cp "$PCSX2DIR/.github/workflows/scripts/linux/armsx2-qt.desktop" "net.armsx2.ARMSX2.desktop"
-cp "$PCSX2DIR/bin/resources/icons/AppIconLarge.png" "ARMSX2.png"
+awk -v appName="${APP_DISPLAY_NAME:-ARMSX2}" '/^Name=/{print "Name=" appName; next} {print}' \
+    "$PCSX2DIR/.github/workflows/scripts/linux/armsx2-qt.desktop" > "net.armsx2.ARMSX2.desktop"
+cp "${APP_ICON_SOURCE:-$PCSX2DIR/bin/resources/icons/AppIconLarge.png}" "ARMSX2.png"
 
 echo "Running linuxdeploy to create AppDir..."
 # The wayland platform plugin requires the plugins deployed for the waylandcompositor module
@@ -142,4 +149,4 @@ if [[ "${GIT_VERSION}" == "" ]]; then
 fi
 
 rm -f "$NAME.AppImage"
-$APPIMAGETOOL -v "$OUTDIR" "$NAME.AppImage"
+ARCH="$APPIMAGE_ARCH" "$APPIMAGETOOL" -v "$OUTDIR" "$NAME.AppImage"
