@@ -99,6 +99,11 @@ jobs:
       jobName: "Windows arm64"
       artifactPrefixName: "armsx2-windows-arm64"
 
+  # ---- Windows Intel/AMD x64 ---------------------------------------------
+  pc-windows-x64:
+    name: PC · Windows x64 (Intel/AMD)
+    uses: ./.github/workflows/annumsx2-windows-x64.yml
+
   # ---- Android APK -------------------------------------------------------
   android:
     name: Android APK
