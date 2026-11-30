@@ -87,6 +87,8 @@ class Enumsx2MobileProfileTest {
 
     @Test fun distinguishesPowerVrDriverVariants() {
         assertEquals(Enumsx2MobileProfile.PowerVrDriver.ROGUE, Enumsx2MobileProfile.powerVrDriver(listOf("PowerVR Rogue GE8322")))
+        assertEquals(Enumsx2MobileProfile.PowerVrDriver.ROGUE, Enumsx2MobileProfile.powerVrDriver(listOf("PowerVR GE8320")))
+        assertEquals(Enumsx2MobileProfile.PowerVrDriver.B_SERIES, Enumsx2MobileProfile.powerVrDriver(listOf("PowerVR B-Series BXE-4-32")))
         assertEquals(Enumsx2MobileProfile.PowerVrDriver.IMGTEC, Enumsx2MobileProfile.powerVrDriver(listOf("IMGTEC Vulkan")))
         assertEquals(Enumsx2MobileProfile.PowerVrDriver.GENERIC, Enumsx2MobileProfile.powerVrDriver(listOf("PowerVR GPU")))
         assertEquals(Enumsx2MobileProfile.PowerVrDriver.UNKNOWN, Enumsx2MobileProfile.powerVrDriver(listOf("Mali-G57")))
@@ -104,6 +106,30 @@ class Enumsx2MobileProfileTest {
         assertFalse(s.graphics.disableShaderCache)
         assertTrue(s.display.coalesceRenderPasses)
         assertEquals(2, s.hwFixes.vsyncQueueSize)
+    }
+
+    @Test fun powerVrSmoothModeProtectsCacheAndQueueDepth() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.POWERVR,
+            powerVr = Enumsx2MobileProfile.PowerVrDriver.B_SERIES,
+            performance = Enumsx2MobileProfile.PerformancePolicy.BALANCED,
+            framePacing = Enumsx2MobileProfile.FramePacingPolicy.SMOOTH,
+        )
+        assertFalse(s.graphics.disableShaderCache)
+        assertEquals(1, s.graphics.texturePreloading)
+        assertEquals(2, s.hwFixes.vsyncQueueSize)
+        assertTrue(s.display.coalesceRenderPasses)
+    }
+
+    @Test fun powerVrLowLatencyStillAllowsSingleFrameQueue() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.POWERVR,
+            powerVr = Enumsx2MobileProfile.PowerVrDriver.ROGUE,
+            framePacing = Enumsx2MobileProfile.FramePacingPolicy.LOW_LATENCY,
+        )
+        assertEquals(1, s.hwFixes.vsyncQueueSize)
     }
 
     @Test fun imgtecProfileDoesNotChangeOtherGpuFamilies() {
