@@ -164,6 +164,33 @@ class Enumsx2MobileProfileTest {
         assertEquals(base.hwFixes.vsyncQueueSize, s.hwFixes.vsyncQueueSize)
     }
 
+    @Test fun smoothFramePacingKeepsShaderCacheAndTwoFrameQueue() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            performance = Enumsx2MobileProfile.PerformancePolicy.SUSTAINED,
+            framePacing = Enumsx2MobileProfile.FramePacingPolicy.SMOOTH,
+        )
+        assertFalse(s.graphics.disableShaderCache)
+        assertEquals(2, s.hwFixes.vsyncQueueSize)
+    }
+
+    @Test fun lowLatencyUsesSingleFrameQueue() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            framePacing = Enumsx2MobileProfile.FramePacingPolicy.LOW_LATENCY,
+        )
+        assertEquals(1, s.hwFixes.vsyncQueueSize)
+    }
+
+    @Test fun smoothBalancedModeStillProtectsShaderCacheReuse() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            performance = Enumsx2MobileProfile.PerformancePolicy.BALANCED,
+            framePacing = Enumsx2MobileProfile.FramePacingPolicy.SMOOTH,
+        )
+        assertFalse(s.graphics.disableShaderCache)
+    }
+
     @Test fun selectsVendorGpuProfiles() {
         assertEquals(1, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.ADRENO).graphics.gpuProfile)
         assertEquals(2, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.MALI).graphics.gpuProfile)
