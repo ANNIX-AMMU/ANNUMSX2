@@ -1,0 +1,29 @@
+name: ANNUMSX2 macOS Apple Silicon Smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'common/**'
+      - 'pcsx2/**'
+      - 'pcsx2-qt/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/macos_build.yml'
+      - '.github/workflows/annumsx2-macos-smoke.yml'
+
+concurrency:
+  group: annumsx2-macos-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-arm64-smoke:
+    name: ANNUMSX2 macOS arm64 smoke
+    uses: ./.github/workflows/macos_build.yml
+    with:
+      jobName: "ANNUMSX2 macOS arm64 smoke"
+      artifactPrefixName: "annumsx2-macos-arm64-smoke"
+      sign_and_notarize: false
+      require_notarization: false
+      fetchTags: false
+    secrets: inherit
