@@ -10,6 +10,7 @@ object Enumsx2MobileProfile {
     enum class GpuFamily { ADRENO, MALI, POWERVR, UNKNOWN }
     enum class AdrenoDriver { TURNIP, FREEDRENO, QUALCOMM, UNKNOWN }
     enum class MaliDriver { PANVK, PROPRIETARY, UNKNOWN }
+    enum class PowerVrDriver { ROGUE, IMGTEC, GENERIC, UNKNOWN }
 
     private fun norm(value: String?): String =
         value.orEmpty().lowercase().replace("-", "").replace("_", "").replace(" ", "")
@@ -53,11 +54,22 @@ object Enumsx2MobileProfile {
         }
     }
 
+    fun powerVrDriver(values: Iterable<String?>): PowerVrDriver {
+        val value = joined(values)
+        return when {
+            value.contains("rogue") -> PowerVrDriver.ROGUE
+            value.contains("imgtec") || value.contains("imagination") -> PowerVrDriver.IMGTEC
+            value.contains("powervr") -> PowerVrDriver.GENERIC
+            else -> PowerVrDriver.UNKNOWN
+        }
+    }
+
     fun apply(
         base: Settings,
         gpu: GpuFamily = GpuFamily.UNKNOWN,
         adreno: AdrenoDriver = AdrenoDriver.UNKNOWN,
         mali: MaliDriver = MaliDriver.UNKNOWN,
+        powerVr: PowerVrDriver = PowerVrDriver.UNKNOWN,
     ): Settings {
         val gpuProfile = when (gpu) {
             GpuFamily.ADRENO -> 1
@@ -71,14 +83,15 @@ object Enumsx2MobileProfile {
         val preload = when {
             gpu == GpuFamily.ADRENO && adreno == AdrenoDriver.TURNIP -> 1
             gpu == GpuFamily.MALI && mali == MaliDriver.PANVK -> 1
+            gpu == GpuFamily.POWERVR && powerVr != PowerVrDriver.UNKNOWN -> 1
             else -> 1
         }
 
-        // Keep framebuffer/readback pressure conservative on tile-based Mali GPUs.
-        // PanVK remains separately identifiable so later Vulkan workarounds can be gated
-        // without changing proprietary ARM Mali behavior.
+        // Keep framebuffer/readback pressure conservative on tile-based mobile GPUs.
+        // Driver subtypes remain separately identifiable so later Vulkan workarounds can be
+        // gated without leaking PowerVR fixes into Mali/Adreno or vice versa.
         val coalescePasses = when (gpu) {
-            GpuFamily.MALI -> true
+            GpuFamily.MALI, GpuFamily.POWERVR -> true
             else -> true
         }
 
