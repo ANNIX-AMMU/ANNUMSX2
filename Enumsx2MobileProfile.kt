@@ -11,6 +11,7 @@ object Enumsx2MobileProfile {
     enum class AdrenoDriver { TURNIP, FREEDRENO, QUALCOMM, UNKNOWN }
     enum class MaliDriver { PANVK, PROPRIETARY, UNKNOWN }
     enum class PowerVrDriver { ROGUE, IMGTEC, GENERIC, UNKNOWN }
+    enum class PerformancePolicy { BALANCED, SUSTAINED }
 
     private fun norm(value: String?): String =
         value.orEmpty().lowercase().replace("-", "").replace("_", "").replace(" ", "")
@@ -70,6 +71,7 @@ object Enumsx2MobileProfile {
         adreno: AdrenoDriver = AdrenoDriver.UNKNOWN,
         mali: MaliDriver = MaliDriver.UNKNOWN,
         powerVr: PowerVrDriver = PowerVrDriver.UNKNOWN,
+        performance: PerformancePolicy = PerformancePolicy.SUSTAINED,
     ): Settings {
         val gpuProfile = when (gpu) {
             GpuFamily.ADRENO -> 1
@@ -95,17 +97,20 @@ object Enumsx2MobileProfile {
             else -> true
         }
 
+        val sustained = performance == PerformancePolicy.SUSTAINED
+        val frameQueue = if (sustained) 2 else base.hwFixes.vsyncQueueSize
+
         return base.copy(
             cpu = base.cpu.copy(
                 eeCycleRate = 0,
                 eeCycleSkip = 0,
-                mtvu = true,
-                vuAot = true,
+                mtvu = sustained || base.cpu.mtvu,
+                vuAot = sustained || base.cpu.vuAot,
                 recEE = true,
                 recIOP = true,
                 recVU0 = true,
                 recVU1 = true,
-                enableFastmem = true,
+                enableFastmem = sustained || base.cpu.enableFastmem,
                 vuNeonFusions = true,
                 vuDeferredWrites = false,
                 vuSkipStallSim = false,
@@ -122,14 +127,14 @@ object Enumsx2MobileProfile {
                 maxAnisotropy = 0,
                 fxaa = false,
                 shaderChainEnabled = false,
-                disableShaderCache = false,
+                disableShaderCache = if (sustained) false else base.graphics.disableShaderCache,
                 gpuProfile = gpuProfile,
             ),
             display = base.display.copy(
                 hwRov = false,
                 coalesceRenderPasses = coalescePasses,
             ),
-            hwFixes = base.hwFixes.copy(vsyncQueueSize = 2),
+            hwFixes = base.hwFixes.copy(vsyncQueueSize = frameQueue),
         )
     }
 }
