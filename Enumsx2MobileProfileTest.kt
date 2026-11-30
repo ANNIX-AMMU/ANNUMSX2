@@ -85,6 +85,42 @@ class Enumsx2MobileProfileTest {
         assertEquals(Enumsx2MobileProfile.GpuFamily.POWERVR, Enumsx2MobileProfile.gpuFamily(listOf("IMGTEC")))
     }
 
+    @Test fun distinguishesPowerVrDriverVariants() {
+        assertEquals(Enumsx2MobileProfile.PowerVrDriver.ROGUE, Enumsx2MobileProfile.powerVrDriver(listOf("PowerVR Rogue GE8322")))
+        assertEquals(Enumsx2MobileProfile.PowerVrDriver.IMGTEC, Enumsx2MobileProfile.powerVrDriver(listOf("IMGTEC Vulkan")))
+        assertEquals(Enumsx2MobileProfile.PowerVrDriver.GENERIC, Enumsx2MobileProfile.powerVrDriver(listOf("PowerVR GPU")))
+        assertEquals(Enumsx2MobileProfile.PowerVrDriver.UNKNOWN, Enumsx2MobileProfile.powerVrDriver(listOf("Mali-G57")))
+    }
+
+    @Test fun rogueKeepsConservativeTileGpuDefaults() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.POWERVR,
+            powerVr = Enumsx2MobileProfile.PowerVrDriver.ROGUE,
+        )
+        assertEquals("vulkan", s.output.renderer)
+        assertEquals(3, s.graphics.gpuProfile)
+        assertEquals(1, s.graphics.texturePreloading)
+        assertFalse(s.graphics.disableShaderCache)
+        assertTrue(s.display.coalesceRenderPasses)
+        assertEquals(2, s.hwFixes.vsyncQueueSize)
+    }
+
+    @Test fun imgtecProfileDoesNotChangeOtherGpuFamilies() {
+        val powerVr = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.POWERVR,
+            powerVr = Enumsx2MobileProfile.PowerVrDriver.IMGTEC,
+        )
+        val mali = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.MALI,
+            powerVr = Enumsx2MobileProfile.PowerVrDriver.IMGTEC,
+        )
+        assertEquals(3, powerVr.graphics.gpuProfile)
+        assertEquals(2, mali.graphics.gpuProfile)
+    }
+
     @Test fun unknownGpuStaysConservative() =
         assertEquals(Enumsx2MobileProfile.GpuFamily.UNKNOWN, Enumsx2MobileProfile.gpuFamily(listOf("Unknown GPU")))
 
