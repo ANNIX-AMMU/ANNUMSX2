@@ -59,7 +59,7 @@ jobs:
   # ---- prepare: validate inputs, tag the commit, open the draft ----------
   prepare:
     name: Validate, tag and draft
-    if: ${{ github.repository == 'ARMSX2/ARMSX2' }}
+    if: ${{ github.repository == 'ANNIX-AMMU/ANNUMSX2' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -109,7 +109,7 @@ jobs:
         run: |
           DRAFT="$(gh release view "$VN" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)"
           if [ -z "$DRAFT" ]; then
-            gh release create "$VN" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "ARMSX2 $VN" --notes ""
+            gh release create "$VN" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "ANNUMSX2 $VN" --notes ""
           elif [ "$DRAFT" != "true" ]; then
             echo "::error::release $VN is already published"
             exit 1
@@ -277,10 +277,10 @@ jobs:
           }
           if [ "$ANDROID" = "true" ]; then
             for apk in legacy-armv8.0-sdk26 a11-armv8.2-sdk30 a13-armv8.2-sdk33 a15-armv8.2-sdk35; do
-              grab "ARMSX2-${VN}-${apk}.apk" "ARMSX2-${VN}-${apk}.apk"
+              grab "ARMSX2-${VN}-${apk}.apk" "ANNUMSX2-${VN}-${apk}.apk"
             done
           fi
-          grab '*-linux-arm64-appimage-*.AppImage' "ARMSX2-${VN}-Linux-arm64.AppImage"
+          grab '*-linux-arm64-appimage-*.AppImage' "ANNUMSX2-${VN}-Linux-arm64.AppImage"
           (cd out && sha256sum *)
 
       # UPLOAD THE LEGACY APK FIRST. Updaters up to 2.6.6.6 take the release's first .apk
@@ -293,17 +293,17 @@ jobs:
             gh release view "$VN" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
               | while read -r name; do gh release delete-asset "$VN" "$name" -R "$GITHUB_REPOSITORY" -y; done
             for f in \
-              "out/ARMSX2-${VN}-legacy-armv8.0-sdk26.apk" \
-              "out/ARMSX2-${VN}-a11-armv8.2-sdk30.apk" \
-              "out/ARMSX2-${VN}-a13-armv8.2-sdk33.apk" \
-              "out/ARMSX2-${VN}-a15-armv8.2-sdk35.apk" \
-              "out/ARMSX2-${VN}-Linux-arm64.AppImage"; do
+              "out/ANNUMSX2-${VN}-legacy-armv8.0-sdk26.apk" \
+              "out/ANNUMSX2-${VN}-a11-armv8.2-sdk30.apk" \
+              "out/ANNUMSX2-${VN}-a13-armv8.2-sdk33.apk" \
+              "out/ANNUMSX2-${VN}-a15-armv8.2-sdk35.apk" \
+              "out/ANNUMSX2-${VN}-Linux-arm64.AppImage"; do
               gh release upload "$VN" "$f" -R "$GITHUB_REPOSITORY"
             done
           else
             # Linux only: the APKs are uploaded by hand, so replace just the AppImages and
             # leave every .apk asset, and the order they were uploaded in, alone.
-            for f in "out/ARMSX2-${VN}-Linux-arm64.AppImage"; do
+            for f in "out/ANNUMSX2-${VN}-Linux-arm64.AppImage"; do
               gh release upload "$VN" "$f" -R "$GITHUB_REPOSITORY" --clobber
             done
           fi

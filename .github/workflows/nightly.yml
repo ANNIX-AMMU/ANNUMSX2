@@ -423,7 +423,7 @@ jobs:
           path: dl
 
       # Rename every asset to ONE scheme as it is collected:
-      #   ARMSX2-nightly-<YYYYMMDD>-<sha>-<platform>.<ext>
+      #   ANNUMSX2-nightly-<YYYYMMDD>-<sha>-<platform>.<ext>
       # The build jobs each name their CI artifact differently (the PC jobs use the
       # shared armsx2-<target>-sha[<sha>] scheme, Android bakes in a versionCode,
       # iOS ships a fixed ARMSX2-iOS-unsigned.ipa), which made downloaded files
@@ -437,7 +437,7 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
         run: |
           mkdir -p out dl
-          STEM="ARMSX2-nightly-${DATE}-${SHA}"
+          STEM="ANNUMSX2-nightly-${DATE}-${SHA}"
 
           # grab <artifact-dir glob> <filename glob> <platform suffix>
           grab() {
@@ -473,7 +473,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: nightly-${{ needs.gate.outputs.date }}
-          name: "ARMSX2 nightly ${{ needs.gate.outputs.date }} (${{ needs.gate.outputs.sha }})"
+          name: "ANNUMSX2 nightly ${{ needs.gate.outputs.date }} (${{ needs.gate.outputs.sha }})"
           prerelease: true
           target_commitish: ${{ github.sha }}
           fail_on_unmatched_files: false
@@ -492,8 +492,8 @@ jobs:
           # chars, so trim with headroom and point at the release page if it overflows.
           BODY=$(printf '%s' "$NOTES" | head -c 3800)
           if [ "${#NOTES}" -gt 3800 ]; then BODY=$(printf '%s\n\n(full changelog on the release page)' "$BODY"); fi
-          jq -n --arg url "$REL_URL" --arg d "ARMSX2 nightly ${{ needs.gate.outputs.date }}" --arg body "$BODY" \
-            '{username:"ARMSX2 CI", embeds:[{title:("🌙 " + $d + " published"), url:$url, color:5763719, description:$body}]}' \
+          jq -n --arg url "$REL_URL" --arg d "ANNUMSX2 nightly ${{ needs.gate.outputs.date }}" --arg body "$BODY" \
+            '{username:"ANNUMSX2 CI", embeds:[{title:("🌙 " + $d + " published"), url:$url, color:5763719, description:$body}]}' \
           | curl -fsSL -H 'Content-Type: application/json' -d @- "$HOOK"
 
   # ---- prune: keep only the newest 7 nightlies ---------------------------
