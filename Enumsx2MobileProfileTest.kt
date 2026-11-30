@@ -49,6 +49,37 @@ class Enumsx2MobileProfileTest {
         assertEquals(Enumsx2MobileProfile.GpuFamily.MALI, Enumsx2MobileProfile.gpuFamily(listOf("PanVK")))
     }
 
+    @Test fun distinguishesPanvkFromProprietaryMali() {
+        assertEquals(Enumsx2MobileProfile.MaliDriver.PANVK, Enumsx2MobileProfile.maliDriver(listOf("Mesa PanVK Mali-G610")))
+        assertEquals(Enumsx2MobileProfile.MaliDriver.PANVK, Enumsx2MobileProfile.maliDriver(listOf("Panfrost")))
+        assertEquals(Enumsx2MobileProfile.MaliDriver.PROPRIETARY, Enumsx2MobileProfile.maliDriver(listOf("ARM Mali-G57")))
+        assertEquals(Enumsx2MobileProfile.MaliDriver.UNKNOWN, Enumsx2MobileProfile.maliDriver(listOf("Adreno 740")))
+    }
+
+    @Test fun panvkKeepsConservativeTileGpuDefaults() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.MALI,
+            mali = Enumsx2MobileProfile.MaliDriver.PANVK,
+        )
+        assertEquals("vulkan", s.output.renderer)
+        assertEquals(2, s.graphics.gpuProfile)
+        assertEquals(1, s.graphics.texturePreloading)
+        assertFalse(s.graphics.disableShaderCache)
+        assertTrue(s.display.coalesceRenderPasses)
+        assertEquals(2, s.hwFixes.vsyncQueueSize)
+    }
+
+    @Test fun proprietaryMaliUsesMaliProfileWithoutPanvkFlag() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.MALI,
+            mali = Enumsx2MobileProfile.MaliDriver.PROPRIETARY,
+        )
+        assertEquals(2, s.graphics.gpuProfile)
+        assertTrue(s.display.coalesceRenderPasses)
+    }
+
     @Test fun detectsPowerVr() {
         assertEquals(Enumsx2MobileProfile.GpuFamily.POWERVR, Enumsx2MobileProfile.gpuFamily(listOf("PowerVR Rogue GE8322")))
         assertEquals(Enumsx2MobileProfile.GpuFamily.POWERVR, Enumsx2MobileProfile.gpuFamily(listOf("IMGTEC")))
