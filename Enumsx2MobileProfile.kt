@@ -8,33 +8,58 @@ import com.armsx2.config.Settings
  */
 object Enumsx2MobileProfile {
     enum class GpuFamily { ADRENO, MALI, POWERVR, UNKNOWN }
+    enum class AdrenoDriver { TURNIP, FREEDRENO, QUALCOMM, UNKNOWN }
 
     private fun norm(value: String?): String =
         value.orEmpty().lowercase().replace("-", "").replace("_", "").replace(" ", "")
 
+    private fun joined(values: Iterable<String?>): String =
+        values.map(::norm).joinToString("|")
+
     fun matches(values: Iterable<String?>): Boolean {
-        val joined = values.map(::norm).joinToString("|")
-        return joined.contains("a67l") ||
-            (joined.contains("blu") && (joined.contains("viewultra") || joined.contains("ultra5g"))) ||
-            joined.contains("sc9863")
+        val value = joined(values)
+        return value.contains("a67l") ||
+            (value.contains("blu") && (value.contains("viewultra") || value.contains("ultra5g"))) ||
+            value.contains("sc9863")
     }
 
     fun gpuFamily(values: Iterable<String?>): GpuFamily {
-        val joined = values.map(::norm).joinToString("|")
+        val value = joined(values)
         return when {
-            joined.contains("adreno") || joined.contains("freedreno") || joined.contains("turnip") -> GpuFamily.ADRENO
-            joined.contains("mali") || joined.contains("panvk") -> GpuFamily.MALI
-            joined.contains("powervr") || joined.contains("rogue") || joined.contains("imgtec") -> GpuFamily.POWERVR
+            value.contains("adreno") || value.contains("freedreno") || value.contains("turnip") -> GpuFamily.ADRENO
+            value.contains("mali") || value.contains("panvk") -> GpuFamily.MALI
+            value.contains("powervr") || value.contains("rogue") || value.contains("imgtec") -> GpuFamily.POWERVR
             else -> GpuFamily.UNKNOWN
         }
     }
 
-    fun apply(base: Settings, gpu: GpuFamily = GpuFamily.UNKNOWN): Settings {
+    fun adrenoDriver(values: Iterable<String?>): AdrenoDriver {
+        val value = joined(values)
+        return when {
+            value.contains("turnip") -> AdrenoDriver.TURNIP
+            value.contains("freedreno") -> AdrenoDriver.FREEDRENO
+            value.contains("qualcomm") || value.contains("adreno") -> AdrenoDriver.QUALCOMM
+            else -> AdrenoDriver.UNKNOWN
+        }
+    }
+
+    fun apply(
+        base: Settings,
+        gpu: GpuFamily = GpuFamily.UNKNOWN,
+        adreno: AdrenoDriver = AdrenoDriver.UNKNOWN,
+    ): Settings {
         val gpuProfile = when (gpu) {
             GpuFamily.ADRENO -> 1
             GpuFamily.MALI -> 2
             GpuFamily.POWERVR -> 3
             GpuFamily.UNKNOWN -> 0
+        }
+
+        // Turnip benefits from keeping pipeline/shader reuse enabled and avoiding aggressive
+        // global hacks. Driver-specific renderer work can build on this explicit signal.
+        val preload = when {
+            gpu == GpuFamily.ADRENO && adreno == AdrenoDriver.TURNIP -> 1
+            else -> 1
         }
 
         return base.copy(
@@ -60,7 +85,7 @@ object Enumsx2MobileProfile {
             ),
             graphics = base.graphics.copy(
                 accurateBlendingUnit = 1,
-                texturePreloading = 1,
+                texturePreloading = preload,
                 maxAnisotropy = 0,
                 fxaa = false,
                 shaderChainEnabled = false,
