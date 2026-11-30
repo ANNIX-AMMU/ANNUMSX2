@@ -3,4 +3,7 @@
     <string name="app_name_nightly">ANNUMSX2 Nightly</string>
     <string name="app_brand_subtitle">community fork</string>
     <string name="app_brand_lockup">ANNUMSX2\ncommunity fork</string>
+    <string name="developer_thanks_title">Developer Thanks</string>
+    <string name="developer_thanks">Thank you to the ANNUMSX2 community contributors and to the ARMSX2 and PCSX2 developers whose work makes this community fork possible.</string>
+    <string name="upstream_credits">Built on ARMSX2 and PCSX2. Please support and credit the upstream projects and contributors.</string>
 </resources>
