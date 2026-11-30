@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "AutoUpdaterDialog.h"
+#include "ANNUMSX2UpdateSource.h"
 #include "MainWindow.h"
 #include "QtHost.h"
 #include "QtProgressCallback.h"
@@ -35,6 +36,7 @@
 #include <QtCore/QProcess>
 #include <QtCore/QString>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QDesktopServices>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QProgressDialog>
@@ -63,8 +65,8 @@ static constexpr u32 HTTP_POLL_INTERVAL = 10;
 #define UPDATE_ADDITIONAL_TAGS "SSE4"
 #endif
 
-#define LATEST_RELEASE_URL "https://api.armsx2.net/v1/%1Releases?pageSize=1"
-#define CHANGES_URL "https://api.github.com/repos/ARMSX2/ARMSX2/compare/%1...%2"
+#define LATEST_RELEASE_URL ANNUMSX2Updates::ReleasesURL
+#define CHANGES_URL "https://api.github.com/repos/ANNIX-AMMU/ANNUMSX2/compare/%1...%2"
 
 // Available release channels.
 static const char* UPDATE_TAGS[] = {"stable", "nightly"};
@@ -97,32 +99,10 @@ AutoUpdaterDialog::~AutoUpdaterDialog() = default;
 
 bool AutoUpdaterDialog::isSupported()
 {
-	// ARMSX2: the auto-updater is temporarily disabled — there is no ARMSX2
-	// update channel yet. Remove this early return to restore the original
-	// platform-detection logic below.
-	return false;
-
-#if 0
-	// Logic to detect whether we can use the auto updater.
-	// We use tagged commit, because this gets set on nightly builds.
-	if (!BuildVersion::GitTaggedCommit)
-		return false;
-
-#ifdef __linux__
-	// For Linux, we need to check whether we're running from the appimage.
-	if (!std::getenv("APPIMAGE"))
-	{
-		Console.Warning("We're a tagged commit, but not running from an AppImage. Disabling automatic updater.");
-		return false;
-	}
-
-	return true;
-#elif defined(_WIN32) || defined(__APPLE__)
-	// Windows, MacOS - always supported.
-	return true;
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
+    return true;
 #else
-	return false;
-#endif
+    return false;
 #endif
 }
 
@@ -224,7 +204,7 @@ void AutoUpdaterDialog::queueUpdateCheck(bool display_message)
 			return;
 		}
 
-		m_http->CreateRequest(QStringLiteral(LATEST_RELEASE_URL).arg(getCurrentUpdateTag()).toStdString(),
+		m_http->CreateRequest(QString::fromUtf8(LATEST_RELEASE_URL).toStdString(),
 			std::bind(&AutoUpdaterDialog::getLatestReleaseComplete, this, std::placeholders::_1, std::placeholders::_3));
 	}
 	else
@@ -243,140 +223,51 @@ void AutoUpdaterDialog::getLatestReleaseComplete(s32 status_code, std::vector<u8
 	if (!isSupported())
 		return;
 
-	bool found_update_info = false;
-
-	if (status_code == HTTPDownloader::HTTP_STATUS_OK)
-	{
-		QJsonParseError parse_error;
-		QJsonDocument doc(QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(data.data()), data.size()), &parse_error));
-		if (doc.isObject())
-		{
-			const QJsonObject doc_object(doc.object());
-			const QJsonArray data_array(doc_object["data"].toArray());
-			if (!data_array.isEmpty())
-			{
-				// just take the first one, that's all we requested anyway
-				const QJsonObject data_object(data_array.first().toObject());
-				const QJsonObject assets_object(data_object["assets"].toObject());
-				const QJsonArray platform_array(assets_object[UPDATE_PLATFORM_STR].toArray());
-				if (!platform_array.isEmpty())
-				{
-					QJsonObject best_asset;
-					int best_asset_score = 0;
-
-					// search for usable files
-					for (const QJsonValue& asset_value : platform_array)
-					{
-						const QJsonObject asset_object(asset_value.toObject());
-						const QJsonArray additional_tags_array(asset_object["additionalTags"].toArray());
-						bool is_symbols = false;
-						bool is_installer = false;
-						bool is_avx2 = false;
-						bool is_sse4 = false;
-						bool is_perfect_match = false;
-						for (const QJsonValue& additional_tag : additional_tags_array)
-						{
-							const QString additional_tag_str(additional_tag.toString());
-							if (additional_tag_str == QStringLiteral("symbols"))
-							{
-								// we're not interested in symbols downloads
-								is_symbols = true;
-								break;
-							}
-							if (additional_tag_str == QStringLiteral("installer"))
-							{
-								// we're not interested in installer download
-								is_installer = true;
-								break;
-							}
-							else if (additional_tag_str == QStringLiteral("SSE4"))
-							{
-								is_sse4 = true;
-							}
-							else if (additional_tag_str == QStringLiteral("AVX2"))
-							{
-								is_avx2 = true;
-							}
-#ifdef UPDATE_ADDITIONAL_TAGS
-							if (additional_tag_str == QStringLiteral(UPDATE_ADDITIONAL_TAGS))
-							{
-								// Found the same variant as what's currently running!  But keep checking in case it's symbols.
-								is_perfect_match = true;
-							}
+    if (status_code != HTTPDownloader::HTTP_STATUS_OK)
+    {
+        reportError("Failed to download ANNUMSX2 releases: %d", status_code);
+        emit updateCheckCompleted();
+        return;
+    }
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(data.data()), data.size()), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isArray())
+    {
+        reportError("Invalid ANNUMSX2 releases response");
+        emit updateCheckCompleted();
+        return;
+    }
+#if defined(_WIN32)
+    constexpr auto platform = ANNUMSX2Updates::Platform::Windows;
+#elif defined(__APPLE__)
+    constexpr auto platform = ANNUMSX2Updates::Platform::MacOS;
+#else
+    const auto platform = std::getenv("APPIMAGE") ? ANNUMSX2Updates::Platform::LinuxAppImage : ANNUMSX2Updates::Platform::LinuxPackage;
 #endif
-						}
-
-						if (is_symbols)
-						{
-							// skip this asset
-							continue;
-						}
-
-						if (is_installer)
-						{
-							// skip this asset
-							continue;
-						}
-#ifdef _M_X86
-						if (is_avx2 && cpuinfo_has_x86_avx2())
-						{
-							// skip this asset
-							continue;
-						}
+#if (defined(_M_ARM64) && _M_ARM64) || defined(__aarch64__) || defined(__arm64__)
+    constexpr bool arm64 = true;
+#else
+    constexpr bool arm64 = false;
 #endif
-
-						int score;
-						if (is_perfect_match)
-							score = 4; // #1 choice is the one matching this binary
-						else if (is_avx2)
-							score = 3; // Prefer AVX2 over SSE4 (support test was done above)
-						else if (is_sse4)
-							score = 2; // Prefer SSE4 over one with no tags at all
-						else
-							score = 1; // Multi-ISA builds will have no tags, they'll only get picked because they're the only available build
-
-						if (score > best_asset_score)
-						{
-							best_asset = std::move(asset_object);
-							best_asset_score = score;
-						}
-					}
-
-					if (best_asset_score == 0)
-					{
-						reportError("no matching assets found");
-					}
-					else
-					{
-						m_latest_version = data_object["version"].toString();
-						m_latest_version_timestamp = QDateTime::fromString(data_object["publishedAt"].toString(), QStringLiteral("yyyy-MM-ddThh:mm:ss.zzzt"));
-						m_download_url = best_asset["url"].toString();
-						m_download_size = best_asset["size"].toInt();
-						found_update_info = true;
-					}
-				}
-				else
-				{
-					reportError("platform not found in assets array");
-				}
-			}
-			else
-			{
-				reportError("data is not an array");
-			}
-		}
-		else
-		{
-			reportError("JSON is not an object");
-		}
-	}
-	else
-	{
-		reportError("Failed to download latest release info: %d", status_code);
-	}
-
-	if (found_update_info)
-		checkIfUpdateNeeded();
+    const auto offer = ANNUMSX2Updates::Find(doc.array(), platform, arm64,
+        getCurrentUpdateTag() == QStringLiteral("nightly"), getCurrentVersion(),
+        QLocale::c().toDateTime(QString::fromUtf8(BuildVersion::GitDate), QStringLiteral("ddd MMM d HH:mm:ss yyyy")).date());
+    if (offer)
+    {
+        m_latest_version = offer->tag;
+        m_latest_version_timestamp = offer->published;
+        m_download_url = offer->url;
+        m_download_size = offer->size;
+        m_release_notes = offer->notes;
+        m_release_identity = offer->tag + QStringLiteral("@") + offer->published.toString(Qt::ISODate);
+        m_install_in_place = offer->installInPlace;
+        m_ui.downloadAndInstall->setText(m_install_in_place ? tr("Download and Install") : tr("Download Update"));
+        checkIfUpdateNeeded();
+    }
+    else if (m_display_messages)
+    {
+        QMessageBox::information(this, tr("ANNUMSX2 Updates"), tr("No newer compatible ANNUMSX2 package is published for this channel."));
+    }
 
 	emit updateCheckCompleted();
 }
@@ -406,7 +297,7 @@ void AutoUpdaterDialog::getChangesComplete(s32 status_code, std::vector<u8> data
 		{
 			const QJsonObject doc_object(doc.object());
 
-			QString changes_html = tr("<h2>Changes:</h2>");
+			QString changes_html = QStringLiteral("<p>%1</p>").arg(m_release_notes.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))) + tr("<h2>Changes:</h2>");
 			changes_html += QStringLiteral("<ul>");
 
 			const QJsonArray commits(doc_object["commits"].toArray());
@@ -470,6 +361,18 @@ void AutoUpdaterDialog::getChangesComplete(s32 status_code, std::vector<u8> data
 
 void AutoUpdaterDialog::downloadUpdateClicked()
 {
+    if (!ANNUMSX2Updates::IsOwnAsset(m_download_url))
+    {
+        reportError("Not an ANNUMSX2 release asset");
+        return;
+    }
+    if (!m_install_in_place)
+    {
+        if (!QDesktopServices::openUrl(QUrl(m_download_url)))
+            reportError("Could not open the ANNUMSX2 package download");
+        return;
+    }
+
 	if (m_update_will_break_save_states)
 	{
 		QMessageBox msgbox;
@@ -547,12 +450,12 @@ void AutoUpdaterDialog::downloadUpdateClicked()
 void AutoUpdaterDialog::checkIfUpdateNeeded()
 {
 	const QString last_checked_version(
-		QString::fromStdString(Host::GetBaseStringSettingValue("AutoUpdater", "LastVersion")));
+		QString::fromStdString(Host::GetBaseStringSettingValue("AutoUpdater", "ANNUMSX2LastVersion")));
 
 	Console.WriteLn(Color_StrongGreen, "Current version: %s", BuildVersion::GitTag);
 	Console.WriteLn(Color_StrongYellow, "Latest version: %s", m_latest_version.toUtf8().constData());
 	Console.WriteLn(Color_StrongOrange, "Last checked version: %s", last_checked_version.toUtf8().constData());
-	if (m_latest_version == BuildVersion::GitTag || m_latest_version == last_checked_version)
+	if (m_release_identity == last_checked_version)
 	{
 		Console.WriteLn(Color_StrongGreen, "No update needed.");
 
@@ -580,7 +483,7 @@ void AutoUpdaterDialog::checkIfUpdateNeeded()
 	m_ui.currentVersion->setText(tr("Current Version: %1 (%2)").arg(getCurrentVersion()).arg(getCurrentVersionLocalDate()));
 	m_ui.newVersion->setText(tr("New Version: %1 (%2)").arg(m_latest_version).arg(QLocale::system().toString(m_latest_version_timestamp.toLocalTime(), QLocale::LongFormat)));
 	m_ui.downloadSize->setText(tr("Download Size: %1 MB").arg(static_cast<double>(m_download_size) / 1048576.0, 0, 'f', 2));
-	m_ui.updateNotes->setText(tr("Loading..."));
+	m_ui.updateNotes->setPlainText(m_release_notes);
 	queueGetChanges();
 
 	// We have to defer this, because it comes back through the timer/HTTP callback...
@@ -589,7 +492,7 @@ void AutoUpdaterDialog::checkIfUpdateNeeded()
 
 void AutoUpdaterDialog::skipThisUpdateClicked()
 {
-	Host::SetBaseStringSettingValue("AutoUpdater", "LastVersion", m_latest_version.toUtf8().constData());
+	Host::SetBaseStringSettingValue("AutoUpdater", "ANNUMSX2LastVersion", m_release_identity.toUtf8().constData());
 	Host::CommitBaseSettingChanges();
 	done(0);
 }
@@ -828,7 +731,7 @@ bool AutoUpdaterDialog::processUpdate(const std::vector<u8>& data, QProgressDial
 	}
 	QString open_path;
 	{
-		QTemporaryDir temp_dir(info.path() + QStringLiteral("/ARMSX2-UpdateStaging-XXXXXX"));
+		QTemporaryDir temp_dir(info.path() + QStringLiteral("/ANNUMSX2-UpdateStaging-XXXXXX"));
 		if (!temp_dir.isValid())
 		{
 			reportError("Failed to create update staging directory");

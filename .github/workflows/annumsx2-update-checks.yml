@@ -1,0 +1,38 @@
+name: ANNUMSX2 Update Policy Checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'pcsx2-qt/ANNUMSX2UpdateSource.h'
+      - 'platforms/ios/Swift/Settings/ANNUMSX2ReleaseSource.swift'
+      - 'tests/updater/**'
+      - '.github/workflows/annumsx2-update-checks.yml'
+  pull_request:
+    paths:
+      - 'pcsx2-qt/ANNUMSX2UpdateSource.h'
+      - 'platforms/ios/Swift/Settings/ANNUMSX2ReleaseSource.swift'
+      - 'tests/updater/**'
+      - '.github/workflows/annumsx2-update-checks.yml'
+permissions:
+  contents: read
+jobs:
+  desktop-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev g++ pkg-config
+      - name: Compile and run desktop policy fixtures
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -fPIC -I. tests/updater/desktop_release_test.cpp $(pkg-config --cflags --libs Qt6Core) -o "$RUNNER_TEMP/desktop-update-test"
+          "$RUNNER_TEMP/desktop-update-test"
+  ios-policy:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run iOS policy fixtures
+        run: |
+          set -euo pipefail
+          swiftc -parse-as-library platforms/ios/Swift/Settings/ANNUMSX2ReleaseSource.swift tests/updater/ios_release_test.swift -o "$RUNNER_TEMP/ios-update-test"
+          "$RUNNER_TEMP/ios-update-test"

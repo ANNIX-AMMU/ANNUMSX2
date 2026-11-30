@@ -2117,7 +2117,7 @@ void MainWindow::checkForUpdates(bool display_message, bool force_check)
 			message = tr("<p>Sorry, you are trying to update an ARMSX2 version which is not an official GitHub release. To "
 						 "prevent incompatibilities, the auto-updater is only enabled on official builds.</p>"
 						 "<p>To obtain an official build, please download from the link below:</p>"
-						 "<p><a href=\"https://armsx2.net/\">https://armsx2.net/</a></p>");
+						 "<p><a href=\"https://github.com/ANNIX-AMMU/ANNUMSX2/releases\">https://github.com/ANNIX-AMMU/ANNUMSX2/releases</a></p>");
 #else
 			message = tr("Automatic updating is not supported on the current platform.");
 #endif
@@ -2136,7 +2136,7 @@ void MainWindow::checkForUpdates(bool display_message, bool force_check)
 	if (force_check)
 	{
 		// Wipe out the last version, that way it displays the update if we've previously skipped it.
-		Host::RemoveBaseSettingValue("AutoUpdater", "LastVersion");
+		Host::RemoveBaseSettingValue("AutoUpdater", "ANNUMSX2LastVersion");
 		Host::CommitBaseSettingChanges();
 	}
 

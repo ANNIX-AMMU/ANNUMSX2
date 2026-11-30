@@ -72,7 +72,10 @@ private:
 	QString m_latest_version;
 	QDateTime m_latest_version_timestamp;
 	QString m_download_url;
-	int m_download_size = 0;
+	qint64 m_download_size = 0;
+	QString m_release_notes;
+	QString m_release_identity;
+	bool m_install_in_place = false;
 
 	bool m_display_messages = false;
 	bool m_update_will_break_save_states = false;

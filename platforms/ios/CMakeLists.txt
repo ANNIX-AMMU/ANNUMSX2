@@ -278,6 +278,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	)
 	armsx2_require_files(SWIFT_SOURCES)
 
+	string(TIMESTAMP ANNUMSX2_BUILD_DAY "%Y%m%d" UTC)
 	configure_file("${CMAKE_SOURCE_DIR}/Info.plist.in" "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
 
 	if(ARMSX2_REAL_DEVICE OR ARMSX2_MAC_CATALYST)
