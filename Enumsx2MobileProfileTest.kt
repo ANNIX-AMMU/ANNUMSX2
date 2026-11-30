@@ -139,6 +139,31 @@ class Enumsx2MobileProfileTest {
         assertTrue(s.cpu.vuAot)
     }
 
+    @Test fun sustainedPolicyEnablesArm64PerformanceBaseline() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            performance = Enumsx2MobileProfile.PerformancePolicy.SUSTAINED,
+        )
+        assertTrue(s.cpu.mtvu)
+        assertTrue(s.cpu.vuAot)
+        assertTrue(s.cpu.enableFastmem)
+        assertFalse(s.graphics.disableShaderCache)
+        assertEquals(2, s.hwFixes.vsyncQueueSize)
+    }
+
+    @Test fun balancedPolicyPreservesUserPerformanceChoices() {
+        val base = Settings()
+        val s = Enumsx2MobileProfile.apply(
+            base,
+            performance = Enumsx2MobileProfile.PerformancePolicy.BALANCED,
+        )
+        assertEquals(base.cpu.mtvu, s.cpu.mtvu)
+        assertEquals(base.cpu.vuAot, s.cpu.vuAot)
+        assertEquals(base.cpu.enableFastmem, s.cpu.enableFastmem)
+        assertEquals(base.graphics.disableShaderCache, s.graphics.disableShaderCache)
+        assertEquals(base.hwFixes.vsyncQueueSize, s.hwFixes.vsyncQueueSize)
+    }
+
     @Test fun selectsVendorGpuProfiles() {
         assertEquals(1, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.ADRENO).graphics.gpuProfile)
         assertEquals(2, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.MALI).graphics.gpuProfile)
