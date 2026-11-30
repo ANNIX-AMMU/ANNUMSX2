@@ -1,5 +1,6 @@
 name: ANNUMSX2 Windows Intel AMD x64
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [master]
