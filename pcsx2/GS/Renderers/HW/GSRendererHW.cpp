@@ -4886,7 +4886,7 @@ void GSRendererHW::Draw()
 				}
 
 				// Force clear of memory but don't invalidate anything.
-				TryGSMemClear(frame_masked, false, false, 0, z_masked, false, false, 0);
+				TryGSMemClear(frame_masked, false, false, 0, z_masked, false, false, 0, true);
 			}
 		}
 	}
@@ -14311,7 +14311,7 @@ bool GSRendererHW::TryTargetClear(GSTextureCache::Target* rt, GSTextureCache::Ta
 }
 
 bool GSRendererHW::TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_rt, u32 rt_end_bp,
-	bool no_ds, bool preserve_z, bool invalidate_z, u32 ds_end_bp)
+	bool no_ds, bool preserve_z, bool invalidate_z, u32 ds_end_bp, bool no_tc_update)
 {
 	if (m_primitive_covers_without_gaps == NoGapsType::GapsFound)
 		return false;
@@ -14342,7 +14342,7 @@ bool GSRendererHW::TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_r
 			clear_queue.blit.DPSM = m_cached_ctx.FRAME.PSM;
 			m_draw_transfers.push_back(clear_queue);
 		}
-		else
+		else if (!no_tc_update)
 		{
 			g_texture_cache->InvalidateContainedTargets(
 				GSLocalMemory::GetStartBlockAddress(

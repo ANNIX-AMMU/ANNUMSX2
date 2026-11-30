@@ -1523,7 +1523,7 @@ bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool 
 
 QString QtHost::GetAppNameAndVersion()
 {
-	return QString("ARMSX2 %1").arg(BuildVersion::GitRev);
+	return QString("ANNUMSX2 Experimental Test %1").arg(BuildVersion::GitRev);
 }
 
 QString QtHost::GetAppConfigSuffix()

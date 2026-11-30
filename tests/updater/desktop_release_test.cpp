@@ -39,5 +39,7 @@ int main()
     assert(!find({Release("v3.0", "ANNUMSX2-Windows-arm64.zip", false, "https://github.com/ARMSX2/ARMSX2/releases/download/v/a.zip")}, Platform::Windows));
     assert(find({Release("Deb_release1", "linux-arm64.deb"), Release("v3.0", "ANNUMSX2-Windows-arm64.zip")}, Platform::Windows));
     assert(!find({}, Platform::Windows));
-    std::cout << "PASS 25 desktop update policy assertions\n";
+    assert(!find({Release("experimental-core-20261130-abc123", "ANNUMSX2-Windows-arm64.zip")}, Platform::Windows));
+    assert(!find({Release("experimental-core-20261130-abc123", "ANNUMSX2-Windows-arm64.zip")}, Platform::Windows, true, true));
+    std::cout << "PASS 27 desktop update policy assertions\n";
 }

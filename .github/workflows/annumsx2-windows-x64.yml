@@ -1,8 +1,8 @@
-name: ANNUMSX2 Windows Intel AMD x64
+name: ANNUMSX2 Experimental Test Core Windows x64
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [experimental/core-20261130]
     paths:
       - 'pcsx2/**'
       - 'pcsx2-qt/**'
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows-x64:
-    name: Windows x64 (Intel AMD, multi-ISA)
+    name: Experimental Test - Windows x64 (Intel AMD)
     runs-on: windows-2022
     timeout-minutes: 180
     steps:
@@ -53,6 +53,11 @@ jobs:
           DEBUG: '0'
         shell: cmd
         run: .github/workflows/scripts/windows/build-dependencies.bat
+      - name: Test VIF JIT mask addressing
+        shell: cmd
+        run: |
+          call "%VCVARSPATH%" || exit /b
+          python tests/core/test_vif_mask_codegen.py --compiler "%CLANGCL%" || exit /b
       - name: Fetch game patches
         shell: pwsh
         run: |
@@ -89,10 +94,11 @@ jobs:
           if (-not (Test-Path 'bin/Qt6Core.dll')) { throw 'Missing Qt runtime' }
           $source = Get-Content pcsx2-qt/ANNUMSX2UpdateSource.h -Raw
           if (-not $source.Contains('ANNIX-AMMU/ANNUMSX2')) { throw 'Missing fork update source' }
+          Copy-Item docs/EXPERIMENTAL_CORE_TEST.md bin/EXPERIMENTAL_TEST.txt
           Get-ChildItem bin -Recurse -File | Where-Object { $_.Extension -in '.bsc','.exp','.ilk','.iobj','.ipdb','.pdb','.lib' } | Remove-Item
           New-Item -ItemType Directory -Force dist | Out-Null
           $short = $env:GITHUB_SHA.Substring(0,8)
-          $zip = "ANNUMSX2-Windows-x64-Live-Updates-$short.zip"
+          $zip = "ANNUMSX2-Experimental-Test-Windows-x64-$short.zip"
           & 'C:\Program Files\7-Zip\7z.exe' a -tzip "dist/$zip" './bin/*'
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
           & 'C:\Program Files\7-Zip\7z.exe' t "dist/$zip"
@@ -101,7 +107,43 @@ jobs:
           "$hash  $zip" | Set-Content "dist/$zip.sha256" -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: ANNUMSX2-Windows-x64-Live-Updates-${{ github.sha }}
+          name: ANNUMSX2-Experimental-Test-Windows-x64-${{ github.sha }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30
+
+  experimental-release:
+    name: Publish Experimental Test prerelease
+    needs: windows-x64
+    if: github.repository == 'ANNIX-AMMU/ANNUMSX2' && github.ref == 'refs/heads/experimental/core-20261130'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ANNUMSX2-Experimental-Test-Windows-x64-${{ github.sha }}
+          path: dist
+      - name: Publish labelled prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="experimental-core-20261130-${GITHUB_SHA::8}"
+          (cd dist && sha256sum -c -- *.sha256)
+          RELEASES=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp)
+          COUNT=$(jq --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | length' <<< "$RELEASES")
+          if [ "$COUNT" = 0 ]; then
+            gh release create "$TAG" dist/*.zip dist/*.sha256 --target "$GITHUB_SHA" \
+              --prerelease --latest=false \
+              --title "ANNUMSX2 Experimental Test - Core Update (Windows x64)" \
+              --notes-file docs/EXPERIMENTAL_CORE_TEST.md
+          else
+            VALID=$(jq --arg tag "$TAG" --arg sha "$GITHUB_SHA" \
+              '[.[][] | select(.tag_name == $tag and .prerelease == true and .target_commitish == $sha)] | length' <<< "$RELEASES")
+            test "$VALID" = 1
+            gh release upload "$TAG" dist/*.zip dist/*.sha256 --clobber
+          fi

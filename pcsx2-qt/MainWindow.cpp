@@ -2113,14 +2113,9 @@ void MainWindow::checkForUpdates(bool display_message, bool force_check)
 			mbox.setTextFormat(Qt::RichText);
 
 			QString message;
-#ifdef _WIN32
-			message = tr("<p>Sorry, you are trying to update an ARMSX2 version which is not an official GitHub release. To "
-						 "prevent incompatibilities, the auto-updater is only enabled on official builds.</p>"
-						 "<p>To obtain an official build, please download from the link below:</p>"
-						 "<p><a href=\"https://github.com/ANNIX-AMMU/ANNUMSX2/releases\">https://github.com/ANNIX-AMMU/ANNUMSX2/releases</a></p>");
-#else
-			message = tr("Automatic updating is not supported on the current platform.");
-#endif
+            message = tr("<p>This is an ANNUMSX2 Experimental Test core build. "
+                         "Install test updates explicitly from the ANNUMSX2 prereleases.</p>"
+                         "<p><a href=\"https://github.com/ANNIX-AMMU/ANNUMSX2/releases\">ANNUMSX2 experimental releases</a></p>");
 
 			mbox.setText(message);
 			mbox.setIcon(QMessageBox::Critical);

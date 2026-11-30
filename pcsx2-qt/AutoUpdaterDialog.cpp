@@ -99,11 +99,8 @@ AutoUpdaterDialog::~AutoUpdaterDialog() = default;
 
 bool AutoUpdaterDialog::isSupported()
 {
-#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
-    return true;
-#else
+    // Experimental core builds are installed explicitly from their prerelease.
     return false;
-#endif
 }
 
 QStringList AutoUpdaterDialog::getTagList()
