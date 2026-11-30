@@ -1,0 +1,115 @@
+name: ANNUMSX2 Windows Lite x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'pcsx2/**'
+      - 'pcsx2-qt/**'
+      - 'common/**'
+      - 'cmake/**'
+      - '3rdparty/**'
+      - 'bin/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/annumsx2-windows-lite.yml'
+      - '.github/workflows/scripts/windows/**'
+      - '.github/workflows/scripts/common/*.patch'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: annumsx2-windows-lite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-lite-x64:
+    name: Windows Lite x64 (Intel AMD)
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Locate x64 toolchain
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -version '[17,18)' -latest -property installationPath
+          if (-not $vs) { throw 'Visual Studio 2022 is required' }
+          "VCVARSPATH=$vs\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
+          $clang = (Get-Command clang-cl -ErrorAction SilentlyContinue).Source
+          if (-not $clang) { $clang = 'C:\Program Files\LLVM\bin\clang-cl.exe' }
+          if (-not (Test-Path $clang)) { throw 'clang-cl not found' }
+          & $clang --version
+          "CLANGCL=$clang" >> $env:GITHUB_ENV
+
+      - name: Restore x64 dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: deps
+          key: windows-2022-x64-deps-${{ hashFiles('.github/workflows/scripts/windows/build-dependencies.bat', '.github/workflows/scripts/windows/*.patch', '.github/workflows/scripts/common/*.patch') }}
+
+      - name: Build x64 dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        env:
+          DEBUG: '0'
+        shell: cmd
+        run: .github/workflows/scripts/windows/build-dependencies.bat
+
+      - name: Fetch game patches
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --retry 3 -o bin/resources/patches.zip https://github.com/isztldav/pcsx2_patches/releases/download/latest/patches.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Patch download failed' }
+
+      - name: Configure Lite build
+        shell: cmd
+        run: |
+          call "%VCVARSPATH%" || exit /b
+          cmake -S . -B build-lite -G Ninja ^
+            "-DCMAKE_C_COMPILER=%CLANGCL:\=/%" ^
+            "-DCMAKE_CXX_COMPILER=%CLANGCL:\=/%" ^
+            "-DCMAKE_PREFIX_PATH=%cd%\deps" ^
+            -DCMAKE_BUILD_TYPE=Release ^
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF ^
+            -DDISABLE_ADVANCE_SIMD=ON ^
+            -DQT_BUILD=ON || exit /b
+
+      - name: Build and install
+        shell: cmd
+        run: |
+          call "%VCVARSPATH%" || exit /b
+          cmake --build build-lite --config Release --parallel || exit /b
+          cmake --install build-lite --config Release || exit /b
+
+      - name: Package Lite portable build
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'bin/ARMSX2.exe')) { throw 'Missing emulator executable' }
+          if (-not (Test-Path 'bin/Qt6Core.dll')) { throw 'Missing Qt runtime' }
+          $source = Get-Content pcsx2-qt/ANNUMSX2UpdateSource.h -Raw
+          if (-not $source.Contains('ANNIX-AMMU/ANNUMSX2')) { throw 'Missing fork update source' }
+
+          Get-ChildItem bin -Recurse -File | Where-Object { $_.Extension -in '.bsc','.exp','.ilk','.iobj','.ipdb','.pdb','.lib' } | Remove-Item
+          Remove-Item 'bin/updater.exe' -Force -ErrorAction SilentlyContinue
+
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $short = $env:GITHUB_SHA.Substring(0,8)
+          $zip = "ANNUMSX2-Windows-Lite-x64-$short.zip"
+          & 'C:\Program Files\7-Zip\7z.exe' a -tzip "dist/$zip" './bin/*'
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          & 'C:\Program Files\7-Zip\7z.exe' t "dist/$zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Archive validation failed' }
+          $hash = (Get-FileHash "dist/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content "dist/$zip.sha256" -Encoding ascii
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ANNUMSX2-Windows-Lite-x64-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
