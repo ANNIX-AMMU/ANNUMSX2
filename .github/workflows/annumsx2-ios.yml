@@ -2,31 +2,104 @@ name: ANNUMSX2 iOS ARM64
 on:
   workflow_dispatch:
   push:
-    branches: [enumsx2-a67l-blu-optimizations]
-    paths: ["common/**","pcsx2/**","platforms/ios/**",".github/workflows/annumsx2-ios.yml"]
+    branches: [master, enumsx2-a67l-blu-optimizations]
+    tags: ['ios-v*']
+    paths:
+      - 'common/**'
+      - 'pcsx2/**'
+      - '3rdparty/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'bin/resources/**'
+      - 'platforms/ios/**'
+      - 'platforms/android/app/src/main/cpp/3rdparty/**'
+      - '.github/workflows/annumsx2-ios.yml'
+permissions:
+  contents: read
 jobs:
   ios:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
-        with: {submodules: recursive}
+        with: {submodules: recursive, fetch-depth: 0}
       - run: sudo xcode-select -switch /Applications/Xcode.app
       - run: rustup target add aarch64-apple-ios
       - run: brew install ninja
       - run: platforms/ios/scripts/build-ios-core.sh device
       - working-directory: platforms/ios
-        run: cmake -G Xcode -B build/device -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DARMSX2_REAL_DEVICE=ON
+        run: >-
+          cmake -G Xcode -B build/device
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DARMSX2_REAL_DEVICE=ON
       - working-directory: platforms/ios
-        run: cmake --build build/device --config Release -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-      - name: Package IPA
+        run: >-
+          cmake --build build/device --config Release
+          -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Package and validate unsigned IPA
+        shell: bash
         run: |
-          APP="$(find platforms/ios/build/device -name 'ARMSX2iOS.app' -type d | head -1)"
-          test -n "$APP"
-          S="$(mktemp -d)"; mkdir -p "$S/Payload"
-          cp -R "$APP" "$S/Payload/ANNUMSX2.app"
-          (cd "$S" && zip -qr "$GITHUB_WORKSPACE/ANNUMSX2-iOS-${GITHUB_SHA::8}.ipa" Payload)
+          set -euo pipefail
+          APP="platforms/ios/build/device/Release-iphoneos/ARMSX2iOS.app"
+          test -d "$APP"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          test -s "$APP/$EXECUTABLE"
+          for SIZE in 20 29 40 58 60 76 80 87 120 152 167 180 1024; do
+            test -s "$APP/icon-$SIZE.png"
+          done
+          S="$(mktemp -d)"
+          trap 'rm -rf "$S"' EXIT
+          mkdir -p "$S/Payload"
+          ditto "$APP" "$S/Payload/ANNUMSX2.app"
+          IPA_NAME="ANNUMSX2-iOS-${GITHUB_SHA::8}-unsigned.ipa"
+          rm -f "$GITHUB_WORKSPACE/$IPA_NAME"
+          (cd "$S" && zip -qry "$GITHUB_WORKSPACE/$IPA_NAME" Payload)
+          unzip -t "$IPA_NAME"
+          shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: ANNUMSX2-iOS-${{ github.sha }}
-          path: ANNUMSX2-iOS-*.ipa
+          path: |
+            ANNUMSX2-iOS-*-unsigned.ipa
+            ANNUMSX2-iOS-*-unsigned.ipa.sha256
+          if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Attach iOS IPA to draft release
+    needs: ios
+    if: startsWith(github.ref, 'refs/tags/ios-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: ios-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ANNUMSX2-iOS-${{ github.sha }}
+          path: dist
+      - name: Create or update draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c -- ANNUMSX2-iOS-*-unsigned.ipa.sha256
+          # List must succeed so an API error cannot masquerade as a missing release.
+          RELEASES=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp)
+          STATE=$(jq -r --arg tag "$RELEASE_TAG" \
+            '[.[][] | select(.tag_name == $tag)] | if length == 0 then "missing" else .[0].draft | tostring end' <<< "$RELEASES")
+          if [ "$STATE" = missing ]; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "ANNUMSX2 iOS $RELEASE_TAG" \
+              --notes "Unsigned ARM64 device IPA. Requires compatible sideload signing; this is not an App Store-signed build."
+          elif [ "$STATE" != true ]; then
+            echo "::error::Refusing to replace assets on a published release."
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" ANNUMSX2-iOS-*-unsigned.ipa ANNUMSX2-iOS-*-unsigned.ipa.sha256 --clobber
