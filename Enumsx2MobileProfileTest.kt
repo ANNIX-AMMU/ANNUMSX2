@@ -24,6 +24,26 @@ class Enumsx2MobileProfileTest {
         assertEquals(Enumsx2MobileProfile.GpuFamily.ADRENO, Enumsx2MobileProfile.gpuFamily(listOf("Mesa Turnip")))
     }
 
+    @Test fun distinguishesTurnipFromQualcommAdreno() {
+        assertEquals(Enumsx2MobileProfile.AdrenoDriver.TURNIP, Enumsx2MobileProfile.adrenoDriver(listOf("Mesa Turnip Adreno 740")))
+        assertEquals(Enumsx2MobileProfile.AdrenoDriver.FREEDRENO, Enumsx2MobileProfile.adrenoDriver(listOf("Mesa Freedreno")))
+        assertEquals(Enumsx2MobileProfile.AdrenoDriver.QUALCOMM, Enumsx2MobileProfile.adrenoDriver(listOf("Qualcomm Adreno 740")))
+        assertEquals(Enumsx2MobileProfile.AdrenoDriver.UNKNOWN, Enumsx2MobileProfile.adrenoDriver(listOf("Mali-G57")))
+    }
+
+    @Test fun turnipKeepsSafeVulkanCacheDefaults() {
+        val s = Enumsx2MobileProfile.apply(
+            Settings(),
+            Enumsx2MobileProfile.GpuFamily.ADRENO,
+            Enumsx2MobileProfile.AdrenoDriver.TURNIP,
+        )
+        assertEquals("vulkan", s.output.renderer)
+        assertEquals(1, s.graphics.gpuProfile)
+        assertEquals(1, s.graphics.texturePreloading)
+        assertFalse(s.graphics.disableShaderCache)
+        assertTrue(s.display.coalesceRenderPasses)
+    }
+
     @Test fun detectsMaliAndPanvk() {
         assertEquals(Enumsx2MobileProfile.GpuFamily.MALI, Enumsx2MobileProfile.gpuFamily(listOf("Mali-G57")))
         assertEquals(Enumsx2MobileProfile.GpuFamily.MALI, Enumsx2MobileProfile.gpuFamily(listOf("PanVK")))
