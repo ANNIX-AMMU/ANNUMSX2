@@ -9,6 +9,7 @@ import com.armsx2.config.Settings
 object Enumsx2MobileProfile {
     enum class GpuFamily { ADRENO, MALI, POWERVR, UNKNOWN }
     enum class AdrenoDriver { TURNIP, FREEDRENO, QUALCOMM, UNKNOWN }
+    enum class MaliDriver { PANVK, PROPRIETARY, UNKNOWN }
 
     private fun norm(value: String?): String =
         value.orEmpty().lowercase().replace("-", "").replace("_", "").replace(" ", "")
@@ -43,10 +44,20 @@ object Enumsx2MobileProfile {
         }
     }
 
+    fun maliDriver(values: Iterable<String?>): MaliDriver {
+        val value = joined(values)
+        return when {
+            value.contains("panvk") || value.contains("panfrost") -> MaliDriver.PANVK
+            value.contains("mali") || value.contains("arm") -> MaliDriver.PROPRIETARY
+            else -> MaliDriver.UNKNOWN
+        }
+    }
+
     fun apply(
         base: Settings,
         gpu: GpuFamily = GpuFamily.UNKNOWN,
         adreno: AdrenoDriver = AdrenoDriver.UNKNOWN,
+        mali: MaliDriver = MaliDriver.UNKNOWN,
     ): Settings {
         val gpuProfile = when (gpu) {
             GpuFamily.ADRENO -> 1
@@ -59,7 +70,16 @@ object Enumsx2MobileProfile {
         // global hacks. Driver-specific renderer work can build on this explicit signal.
         val preload = when {
             gpu == GpuFamily.ADRENO && adreno == AdrenoDriver.TURNIP -> 1
+            gpu == GpuFamily.MALI && mali == MaliDriver.PANVK -> 1
             else -> 1
+        }
+
+        // Keep framebuffer/readback pressure conservative on tile-based Mali GPUs.
+        // PanVK remains separately identifiable so later Vulkan workarounds can be gated
+        // without changing proprietary ARM Mali behavior.
+        val coalescePasses = when (gpu) {
+            GpuFamily.MALI -> true
+            else -> true
         }
 
         return base.copy(
@@ -94,7 +114,7 @@ object Enumsx2MobileProfile {
             ),
             display = base.display.copy(
                 hwRov = false,
-                coalesceRenderPasses = true,
+                coalesceRenderPasses = coalescePasses,
             ),
             hwFixes = base.hwFixes.copy(vsyncQueueSize = 2),
         )
