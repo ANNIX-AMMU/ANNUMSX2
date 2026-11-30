@@ -12,6 +12,7 @@ object Enumsx2MobileProfile {
     enum class MaliDriver { PANVK, PROPRIETARY, UNKNOWN }
     enum class PowerVrDriver { ROGUE, IMGTEC, GENERIC, UNKNOWN }
     enum class PerformancePolicy { BALANCED, SUSTAINED }
+    enum class FramePacingPolicy { LOW_LATENCY, SMOOTH }
 
     private fun norm(value: String?): String =
         value.orEmpty().lowercase().replace("-", "").replace("_", "").replace(" ", "")
@@ -72,6 +73,7 @@ object Enumsx2MobileProfile {
         mali: MaliDriver = MaliDriver.UNKNOWN,
         powerVr: PowerVrDriver = PowerVrDriver.UNKNOWN,
         performance: PerformancePolicy = PerformancePolicy.SUSTAINED,
+        framePacing: FramePacingPolicy = FramePacingPolicy.SMOOTH,
     ): Settings {
         val gpuProfile = when (gpu) {
             GpuFamily.ADRENO -> 1
@@ -98,7 +100,11 @@ object Enumsx2MobileProfile {
         }
 
         val sustained = performance == PerformancePolicy.SUSTAINED
-        val frameQueue = if (sustained) 2 else base.hwFixes.vsyncQueueSize
+        val frameQueue = when (framePacing) {
+            FramePacingPolicy.LOW_LATENCY -> 1
+            FramePacingPolicy.SMOOTH -> if (sustained) 2 else base.hwFixes.vsyncQueueSize
+        }
+        val keepShaderCache = sustained || framePacing == FramePacingPolicy.SMOOTH
 
         return base.copy(
             cpu = base.cpu.copy(
@@ -127,7 +133,7 @@ object Enumsx2MobileProfile {
                 maxAnisotropy = 0,
                 fxaa = false,
                 shaderChainEnabled = false,
-                disableShaderCache = if (sustained) false else base.graphics.disableShaderCache,
+                disableShaderCache = if (keepShaderCache) false else base.graphics.disableShaderCache,
                 gpuProfile = gpuProfile,
             ),
             display = base.display.copy(
