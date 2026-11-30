@@ -3,6 +3,7 @@
 # One push to the default branch fans out to every supported target and uploads
 # an individual binary artifact per platform:
 #   * PC arm64 Qt GUI  -> macOS, Linux, Windows  (reuses the reusable workflows)
+#   * Linux arm64 DEB  -> ANNUMSX2 desktop package on master
 #   * Android APK       -> platforms/android  (Gradle + NDK, thin CMake on root core)
 #   * iOS .app          -> platforms/ios      (Xcode/CMake on root core)
 #
@@ -63,6 +64,12 @@ jobs:
       compiler: clang
       cmakeflags: ""
       buildAppImage: true
+
+  # ---- Linux arm64 DEB (master pushes and master manual runs) ------------
+  pc-linux-arm64-deb:
+    name: PC · Linux arm64 (DEB)
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+    uses: ./.github/workflows/annumsx2-deb.yml
 
   # ---- libretro core (linux arm64) ---------------------------------------
   pc-linux-arm64-libretro:

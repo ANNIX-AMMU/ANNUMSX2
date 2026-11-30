@@ -26,10 +26,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ---- gate: skip empty nights; never run on forks -----------------------
+  # ---- gate: skip empty nights; only publish from ANNUMSX2 master -----------------------
   gate:
     name: Decide whether to build
-    if: ${{ github.repository == 'ARMSX2/ARMSX2' }}
+    if: ${{ github.repository == 'ANNIX-AMMU/ANNUMSX2' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     outputs:
       proceed: ${{ steps.check.outputs.proceed }}
