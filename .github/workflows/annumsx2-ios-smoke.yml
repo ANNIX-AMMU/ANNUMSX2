@@ -1,0 +1,84 @@
+name: ANNUMSX2 iOS Package Smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'platforms/ios/**'
+      - 'pcsx2/**'
+      - 'common/**'
+      - '.github/workflows/annumsx2-ios-smoke.yml'
+
+concurrency:
+  group: annumsx2-ios-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-package-smoke:
+    name: ANNUMSX2 iOS arm64 IPA + DEB
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Select Xcode
+        run: sudo xcode-select -switch /Applications/Xcode.app
+
+      - name: Install build tools
+        run: |
+          brew install ninja
+          rustup target add aarch64-apple-ios
+
+      - name: Build iOS core
+        run: platforms/ios/scripts/build-ios-core.sh device
+
+      - name: Configure unsigned device app
+        run: >
+          cmake -G Xcode -S platforms/ios -B platforms/ios/build/annumsx2-device
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DARMSX2_REAL_DEVICE=ON
+          -DARMSX2_BUNDLE_IDENTIFIER=com.annumsx2.ios
+          -DARMSX2_DISPLAY_NAME=ANNUMSX2
+          -DARMSX2_ENABLE_JIT_ENTITLEMENTS=OFF
+
+      - name: Build unsigned device app
+        run: >
+          cmake --build platforms/ios/build/annumsx2-device --config Release
+          -- -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: Locate app
+        shell: bash
+        run: |
+          APP_PATH="$(find platforms/ios/build/annumsx2-device -name 'ARMSX2iOS.app' -type d | head -1)"
+          test -n "$APP_PATH"
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+
+      - name: Validate bundle metadata
+        run: |
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist" | grep -Fx com.annumsx2.ios
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PATH/Info.plist" | grep -Fx ANNUMSX2
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p package/Payload
+          cp -R "$APP_PATH" package/Payload/ANNUMSX2.app
+          (cd package && zip -qry "../ANNUMSX2-iOS-${GITHUB_SHA::8}.ipa" Payload)
+
+      - name: Install dpkg
+        run: brew install dpkg
+
+      - name: Package DEB
+        run: |
+          platforms/ios/scripts/package-deb.sh "$APP_PATH" "ANNUMSX2-iOS-${GITHUB_SHA::8}.deb"
+          dpkg-deb --contents "ANNUMSX2-iOS-${GITHUB_SHA::8}.deb" | grep '/Applications/ANNUMSX2.app/'
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANNUMSX2-iOS-${{ github.sha }}
+          path: |
+            ANNUMSX2-iOS-*.ipa
+            ANNUMSX2-iOS-*.deb
+          if-no-files-found: error
