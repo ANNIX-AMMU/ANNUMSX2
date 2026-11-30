@@ -38,3 +38,18 @@ community fork
 ```
 
 The subtitle should be visibly smaller than the ANNUMSX2 wordmark. Do not capitalize it as “Community Fork” in the primary lockup.
+
+
+## Developer Thanks
+
+The About/Credits surface should include a visible **Developer Thanks** section.
+
+Preferred copy:
+
+> Thank you to the ANNUMSX2 community contributors and to the ARMSX2 and PCSX2 developers whose work makes this community fork possible.
+
+Follow it with:
+
+> Built on ARMSX2 and PCSX2. Please support and credit the upstream projects and contributors.
+
+Keep upstream copyright/license notices intact. Fork branding must not remove or obscure attribution required by upstream licenses.
