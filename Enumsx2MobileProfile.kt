@@ -10,7 +10,7 @@ object Enumsx2MobileProfile {
     enum class GpuFamily { ADRENO, MALI, POWERVR, UNKNOWN }
     enum class AdrenoDriver { TURNIP, FREEDRENO, QUALCOMM, UNKNOWN }
     enum class MaliDriver { PANVK, PROPRIETARY, UNKNOWN }
-    enum class PowerVrDriver { ROGUE, IMGTEC, GENERIC, UNKNOWN }
+    enum class PowerVrDriver { ROGUE, B_SERIES, IMGTEC, GENERIC, UNKNOWN }
     enum class PerformancePolicy { BALANCED, SUSTAINED }
     enum class FramePacingPolicy { LOW_LATENCY, SMOOTH }
 
@@ -59,7 +59,8 @@ object Enumsx2MobileProfile {
     fun powerVrDriver(values: Iterable<String?>): PowerVrDriver {
         val value = joined(values)
         return when {
-            value.contains("rogue") -> PowerVrDriver.ROGUE
+            value.contains("bseries") || value.contains("bxs") || value.contains("bxe") -> PowerVrDriver.B_SERIES
+            value.contains("rogue") || value.contains("ge8") || value.contains("gm9") -> PowerVrDriver.ROGUE
             value.contains("imgtec") || value.contains("imagination") -> PowerVrDriver.IMGTEC
             value.contains("powervr") -> PowerVrDriver.GENERIC
             else -> PowerVrDriver.UNKNOWN
@@ -104,7 +105,10 @@ object Enumsx2MobileProfile {
             FramePacingPolicy.LOW_LATENCY -> 1
             FramePacingPolicy.SMOOTH -> if (sustained) 2 else base.hwFixes.vsyncQueueSize
         }
-        val keepShaderCache = sustained || framePacing == FramePacingPolicy.SMOOTH
+        val powerVrTileGpu = gpu == GpuFamily.POWERVR && powerVr != PowerVrDriver.UNKNOWN
+        val keepShaderCache = sustained || framePacing == FramePacingPolicy.SMOOTH || powerVrTileGpu
+        val powerVrQueue = if (powerVrTileGpu && framePacing == FramePacingPolicy.SMOOTH) 2 else frameQueue
+        val powerVrPreload = if (powerVrTileGpu) 1 else preload
 
         return base.copy(
             cpu = base.cpu.copy(
@@ -129,7 +133,7 @@ object Enumsx2MobileProfile {
             ),
             graphics = base.graphics.copy(
                 accurateBlendingUnit = 1,
-                texturePreloading = preload,
+                texturePreloading = powerVrPreload,
                 maxAnisotropy = 0,
                 fxaa = false,
                 shaderChainEnabled = false,
@@ -140,7 +144,7 @@ object Enumsx2MobileProfile {
                 hwRov = false,
                 coalesceRenderPasses = coalescePasses,
             ),
-            hwFixes = base.hwFixes.copy(vsyncQueueSize = frameQueue),
+            hwFixes = base.hwFixes.copy(vsyncQueueSize = powerVrQueue),
         )
     }
 }
