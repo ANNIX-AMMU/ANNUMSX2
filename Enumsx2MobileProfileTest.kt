@@ -19,12 +19,30 @@ class Enumsx2MobileProfileTest {
     @Test fun doesNotMatchUnrelatedPhone() =
         assertFalse(Enumsx2MobileProfile.matches(listOf("Pixel 10", "Tensor")))
 
+    @Test fun detectsAdrenoAndTurnip() {
+        assertEquals(Enumsx2MobileProfile.GpuFamily.ADRENO, Enumsx2MobileProfile.gpuFamily(listOf("Adreno 740")))
+        assertEquals(Enumsx2MobileProfile.GpuFamily.ADRENO, Enumsx2MobileProfile.gpuFamily(listOf("Mesa Turnip")))
+    }
+
+    @Test fun detectsMaliAndPanvk() {
+        assertEquals(Enumsx2MobileProfile.GpuFamily.MALI, Enumsx2MobileProfile.gpuFamily(listOf("Mali-G57")))
+        assertEquals(Enumsx2MobileProfile.GpuFamily.MALI, Enumsx2MobileProfile.gpuFamily(listOf("PanVK")))
+    }
+
+    @Test fun detectsPowerVr() {
+        assertEquals(Enumsx2MobileProfile.GpuFamily.POWERVR, Enumsx2MobileProfile.gpuFamily(listOf("PowerVR Rogue GE8322")))
+        assertEquals(Enumsx2MobileProfile.GpuFamily.POWERVR, Enumsx2MobileProfile.gpuFamily(listOf("IMGTEC")))
+    }
+
+    @Test fun unknownGpuStaysConservative() =
+        assertEquals(Enumsx2MobileProfile.GpuFamily.UNKNOWN, Enumsx2MobileProfile.gpuFamily(listOf("Unknown GPU")))
+
     @Test fun appliesConservativeMobileDefaults() {
         val s = Enumsx2MobileProfile.apply(Settings())
         assertEquals("vulkan", s.output.renderer)
         assertEquals(1.0f, s.output.upscaleFloat)
         assertEquals("1280x720", s.output.screenResOverride)
-        assertEquals(3, s.graphics.gpuProfile)
+        assertEquals(0, s.graphics.gpuProfile)
         assertEquals(1, s.graphics.texturePreloading)
         assertEquals(0, s.graphics.maxAnisotropy)
         assertFalse(s.graphics.disableShaderCache)
@@ -32,5 +50,11 @@ class Enumsx2MobileProfileTest {
         assertEquals(2, s.hwFixes.vsyncQueueSize)
         assertTrue(s.cpu.enableFastmem)
         assertTrue(s.cpu.vuAot)
+    }
+
+    @Test fun selectsVendorGpuProfiles() {
+        assertEquals(1, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.ADRENO).graphics.gpuProfile)
+        assertEquals(2, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.MALI).graphics.gpuProfile)
+        assertEquals(3, Enumsx2MobileProfile.apply(Settings(), Enumsx2MobileProfile.GpuFamily.POWERVR).graphics.gpuProfile)
     }
 }
