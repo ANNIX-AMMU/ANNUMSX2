@@ -20,8 +20,8 @@ import java.net.URL
  */
 object News {
     private const val TAG = "News"
-    private const val RELEASES_URL = "https://api.github.com/repos/ARMSX2/ARMSX2/releases?per_page=20"
-    private const val CACHE_FILE = "releases.json"
+    private const val RELEASES_URL = AppReleaseSource.RELEASES_URL
+    private const val CACHE_FILE = "annumsx2-releases.json"
     private const val CACHE_TTL_MS = 6L * 60 * 60 * 1000 // 6h; releases are not frequent
     private const val MAX_BODY_BYTES = 512 * 1024
 
@@ -230,5 +230,5 @@ object News {
         }
     }
 
-    private fun userAgent(): String = "ARMSX2/" + runCatching { BuildConfig.VERSION_NAME }.getOrDefault("dev")
+    private fun userAgent(): String = "ANNUMSX2/" + runCatching { BuildConfig.VERSION_NAME }.getOrDefault("dev")
 }

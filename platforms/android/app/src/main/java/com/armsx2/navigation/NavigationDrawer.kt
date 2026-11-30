@@ -78,8 +78,8 @@ private val ExitRed = Color(0xFFE60012)
 // browser when they aren't, so there's no app-specific scheme to special-case.
 /** Our Discord invite. Also where new texture packs are sent (TextureOnlineSection). */
 internal const val DiscordUrl = "https://discord.gg/2Tynvwhc4A"
-private const val GithubUrl = "https://github.com/ARMSX2/ARMSX2"
-private const val WebsiteUrl = "https://armsx2.net/"
+private const val GithubUrl = com.armsx2.AppReleaseSource.PROJECT_URL
+private const val WebsiteUrl = com.armsx2.AppReleaseSource.PROJECT_URL
 
 /**
  * Opens an external link, telling the user when nothing on the device can handle it.

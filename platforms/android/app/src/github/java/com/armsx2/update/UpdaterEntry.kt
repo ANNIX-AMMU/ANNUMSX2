@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.armsx2.AppReleaseSource
 import com.armsx2.BuildConfig
 import com.armsx2.i18n.str
 import com.armsx2.runtime.MainActivityRuntime
@@ -51,7 +52,7 @@ import java.net.URL
 
 /**
  * In-app updater — GitHub sideload flavor ONLY. Renders a "Check for updates" panel in the About
- * screen: it hits the GitHub releases/latest API, compares the latest STABLE release tag against the
+ * screen: it reads this fork's GitHub releases, compares compatible release tags against the
  * installed build, and offers to download + install the APK. The play flavor gets the no-op stub in
  * src/play, so this code (and REQUEST_INSTALL_PACKAGES / the FileProvider) never enters the AAB —
  * build-play-aab.sh also fails closed if the permission ever leaks in.
@@ -63,9 +64,6 @@ import java.net.URL
  * installed nightly's build day is its versionCode, which the nightly pipeline sets to YYYYMMDD, so
  * it is compared directly against the nightly-YYYYMMDD tag — no epoch arithmetic.
  */
-
-private const val LATEST_URL = "https://api.github.com/repos/ARMSX2/ARMSX2/releases/latest"
-private const val RELEASES_URL = "https://api.github.com/repos/ARMSX2/ARMSX2/releases?per_page=20"
 
 /** True for a nightly package: it always follows the nightly channel, toggle or not. */
 private val IS_NIGHTLY: Boolean = BuildConfig.CHANNEL == "nightly"
@@ -260,36 +258,15 @@ fun AutoUpdateGate() {
 
 private suspend fun checkForUpdate(checkFailedPrefix: String): UpdateState = withContext(Dispatchers.IO) {
     try {
-        // Each package follows only its own channel. A stable app is never offered a nightly: the
-        // nightly is a different package, so installing it would add a second app rather than
-        // update this one, and with no installed nightly to measure against it would be offered
-        // again on every check — while a nightly sits above the stable in the list, so the user
-        // would stop seeing stable updates too.
-        if (!IS_NIGHTLY) {
-            val obj = JSONObject(httpGet(LATEST_URL))
-            val apkUrl = apkAssetForThisDevice(obj) ?: return@withContext UpdateState.UpToDate
-            val tag = obj.getString("tag_name")
-            return@withContext if (isNewer(tag, BuildConfig.VERSION_NAME))
-                UpdateState.Available(tag, obj.optString("body", ""), apkUrl)
-            else UpdateState.UpToDate
-        }
-
-        // Nightly channel: GitHub returns releases newest-first, so offer the first genuinely-newer
-        // one that has an APK. Nightlies are pre-releases tagged nightly-YYYYMMDD, and the installed
-        // nightly's versionCode IS its build day (YYYYMMDD), so the two compare directly. A stable
-        // release is never offered here: this is the nightly package, which a stable cannot update.
-        val arr = JSONArray(httpGet(RELEASES_URL))
-        val installedDay = BuildConfig.VERSION_CODE
-        for (i in 0 until arr.length()) {
-            val rel = arr.getJSONObject(i)
-            if (rel.optBoolean("draft", false)) continue
-            val apkUrl = apkAssetForThisDevice(rel) ?: continue
-            val tag = rel.getString("tag_name")
-            val isNightlyRel = rel.optBoolean("prerelease", false) || tag.startsWith("nightly-", ignoreCase = true)
-            val newer = isNightlyRel && nightlyTagDay(tag) > installedDay
-            if (newer) return@withContext UpdateState.Available(tag, rel.optString("body", ""), apkUrl)
-        }
-        UpdateState.UpToDate
+        val offer = AppReleaseSource.findUpdate(
+            releases = JSONArray(httpGet(AppReleaseSource.RELEASES_URL)),
+            nightly = IS_NIGHTLY,
+            installedVersion = BuildConfig.VERSION_NAME,
+            installedDay = BuildConfig.VERSION_CODE,
+            apkForDevice = ::apkAssetForThisDevice,
+        )
+        if (offer != null) UpdateState.Available(offer.tag, offer.notes, offer.apkUrl)
+        else UpdateState.UpToDate
     } catch (e: Exception) {
         UpdateState.Error("$checkFailedPrefix: ${e.message}")
     }
@@ -355,7 +332,8 @@ private fun apkAssetForThisDevice(release: JSONObject): String? {
         val a = assets.getJSONObject(i)
         val name = a.getString("name")
         if (!name.endsWith(".apk", ignoreCase = true)) continue
-        val url = a.getString("browser_download_url")
+        val url = a.optString("browser_download_url")
+        if (!AppReleaseSource.isOwnAsset(url)) continue
         when {
             name.contains(A15_MARKER, ignoreCase = true) -> if (a15 == null) a15 = url
             name.contains(A13_MARKER, ignoreCase = true) -> if (a13 == null) a13 = url
@@ -380,30 +358,13 @@ private fun apkAssetForThisDevice(release: JSONObject): String? {
     }
 }
 
-/** "nightly-YYYYMMDD" -> YYYYMMDD as an int (0 if the tag isn't a dated nightly). */
-private fun nightlyTagDay(tag: String): Int =
-    Regex("nightly-(\\d{8})", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-
-/** Semantic-version compare of the release tag vs the installed versionName. Non-numeric suffixes
- *  (e.g. the "2.6.4.3.r" tag) are dropped — only the leading dotted integers matter. */
-private fun isNewer(remoteTag: String, installed: String): Boolean {
-    fun parts(v: String) = v.trim().removePrefix("v").split('.', '-')
-        .map { it.takeWhile(Char::isDigit) }.mapNotNull { it.toIntOrNull() }
-    val r = parts(remoteTag); val i = parts(installed)
-    for (k in 0 until maxOf(r.size, i.size)) {
-        val a = r.getOrElse(k) { 0 }; val b = i.getOrElse(k) { 0 }
-        if (a != b) return a > b
-    }
-    return false
-}
-
 private fun httpGet(url: String): String {
     val conn = URL(url).openConnection() as HttpURLConnection
     return try {
         conn.connectTimeout = 10_000
         conn.readTimeout = 15_000
         conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "ARMSX2-Updater")
+        conn.setRequestProperty("User-Agent", AppReleaseSource.USER_AGENT)
         conn.inputStream.bufferedReader().use { it.readText() }
     } finally {
         conn.disconnect()
@@ -414,12 +375,13 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
     val apk = withContext(Dispatchers.IO) {
         val dir = File(context.externalCacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }  // keep only the current download
-        val out = File(dir, "armsx2-update.apk")
+        val out = File(dir, "annumsx2-update.apk")
+        require(AppReleaseSource.isOwnAsset(info.apkUrl)) { "Not an ANNUMSX2 release asset" }
         val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
             conn.readTimeout = 30_000
-            conn.setRequestProperty("User-Agent", "ARMSX2-Updater")
+            conn.setRequestProperty("User-Agent", AppReleaseSource.USER_AGENT)
             val total = conn.contentLengthLong
             var read = 0L
             var lastPct = -1

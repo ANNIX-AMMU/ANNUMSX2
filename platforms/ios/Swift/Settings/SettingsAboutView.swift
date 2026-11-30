@@ -17,6 +17,14 @@ struct SettingsAboutView: View {
                         .font(.caption)
                 }
             }
+            Section("ANNUMSX2") {
+                Link(destination: URL(string: "https://github.com/ANNIX-AMMU/ANNUMSX2/releases")!) {
+                    Label("ANNUMSX2 Updates & Release Notes", systemImage: "arrow.down.circle")
+                }
+                Text("iOS updates require downloading and signing a new IPA.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .navigationTitle(settings.localized("About"))
     }

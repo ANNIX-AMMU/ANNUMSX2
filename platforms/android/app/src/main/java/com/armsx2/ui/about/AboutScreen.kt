@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.armsx2.AppReleaseSource
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsLogo
@@ -43,7 +44,7 @@ import com.armsx2.ui.settings.ControllerAutoScroll
 import com.armsx2.ui.settings.LocalSettingsScrollState
 import com.armsx2.ui.settings.controllerFocusable
 
-private const val RepositoryUrl = "https://github.com/ARMSX2/ARMSX2"
+private const val RepositoryUrl = AppReleaseSource.PROJECT_URL
 private const val Pcsx2RepositoryUrl = "https://github.com/PCSX2/pcsx2"
 
 @Composable
@@ -122,7 +123,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                         if (compact) {
                             ProjectCard(
                                 title = str("about.repository.title"),
-                                repository = "ARMSX2/ARMSX2",
+                                repository = AppReleaseSource.REPOSITORY,
                                 description = str("about.repository.description"),
                                 glyph = "⌘",
                                 controllerId = "about.repository",
@@ -141,7 +142,7 @@ fun AboutScreen(onBack: () -> Unit, viewModel: AboutViewModel = viewModel()) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 ProjectCard(
                                     title = str("about.repository.title"),
-                                    repository = "ARMSX2/ARMSX2",
+                                    repository = AppReleaseSource.REPOSITORY,
                                     description = str("about.repository.description"),
                                     glyph = "⌘",
                                     modifier = Modifier.weight(1f),
