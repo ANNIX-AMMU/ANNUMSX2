@@ -2,7 +2,6 @@
 set -euo pipefail
 
 EXPECTED_REPO="ANNIX-AMMU/ANNUMSX2"
-EXPECTED_BRANCH="enumsx2-a67l-blu-optimizations"
 
 REPO="${GITHUB_REPOSITORY:-}"
 BRANCH="${GITHUB_REF_NAME:-$(git branch --show-current 2>/dev/null || true)}"
@@ -12,8 +11,8 @@ if [ -n "$REPO" ] && [ "$REPO" != "$EXPECTED_REPO" ]; then
   exit 2
 fi
 
-if [ "$BRANCH" != "$EXPECTED_BRANCH" ]; then
-  echo "REFUSING: expected branch $EXPECTED_BRANCH, got $BRANCH" >&2
+if [ -z "$BRANCH" ] || [ "${GITHUB_REF_TYPE:-branch}" != branch ]; then
+  echo "REFUSING: the live patch must run on a branch" >&2
   exit 3
 fi
 
@@ -36,7 +35,7 @@ PY
 cat > ANNUMSX2_BUILD_IDENTITY.txt <<EOF
 Project=ANNUMSX2
 Repository=$EXPECTED_REPO
-Branch=$EXPECTED_BRANCH
+Branch=$BRANCH
 Upstream=ARMSX2/ARMSX2
 EOF
 

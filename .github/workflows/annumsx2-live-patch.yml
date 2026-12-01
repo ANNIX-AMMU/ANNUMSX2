@@ -2,10 +2,14 @@ name: ANNUMSX2 Live Patch Validation
 on:
   workflow_dispatch:
   push:
-    branches: [enumsx2-a67l-blu-optimizations]
+    branches: [master, enumsx2-a67l-blu-optimizations]
+    paths:
+      - '.github/workflows/annumsx2-live-patch.yml'
+      - '.github/workflows/scripts/annumsx2-live-patch.sh'
+      - 'platforms/android/app/src/main/res/values/strings.xml'
 jobs:
   validate-live-patch:
-    if: github.repository == 'ANNIX-AMMU/ANNUMSX2'
+    if: github.repository == 'ANNIX-AMMU/ANNUMSX2' && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -15,4 +19,4 @@ jobs:
         run: |
           grep -q 'ANNUMSX2' platforms/android/app/src/main/res/values/strings.xml
           grep -q 'Repository=ANNIX-AMMU/ANNUMSX2' ANNUMSX2_BUILD_IDENTITY.txt
-          grep -q 'Branch=enumsx2-a67l-blu-optimizations' ANNUMSX2_BUILD_IDENTITY.txt
+          grep -Fxq "Branch=$GITHUB_REF_NAME" ANNUMSX2_BUILD_IDENTITY.txt
