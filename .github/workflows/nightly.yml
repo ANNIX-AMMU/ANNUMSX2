@@ -9,7 +9,7 @@
 #   * PC arm64 Qt GUI  -> macOS / Linux / Windows             (blocking for release)
 #   * libretro core     -> RetroArch, linux arm64             (non-blocking, attach-if-present)
 #   * SDL kmsdrm        -> bare-display handhelds, linux arm64 (non-blocking, attach-if-present)
-#   * Android APK       -> sideloadable, debug-key-signed     (non-blocking, attach-if-present)
+#   * Android APK       -> sideloadable, lineage-signed     (non-blocking, attach-if-present)
 #   * iOS               -> unsigned .ipa, sideloadable       (non-blocking, attach-if-present)
 name: Nightly
 
@@ -254,7 +254,9 @@ jobs:
           packages: platform-tools
 
       - name: Install NDK + CMake
-        run: yes | sdkmanager "ndk;29.0.14206865" "cmake;3.31.6" >/dev/null || true
+        run: |
+          set +o pipefail
+          yes | sdkmanager "platforms;android-37" "ndk;29.0.14206865" "cmake;3.31.6" > /dev/null
 
       - name: Fetch shaderc third-party deps
         run: python3 app/src/main/cpp/3rdparty/shaderc/utils/git-sync-deps
@@ -311,7 +313,7 @@ jobs:
           name: armsx2-android-arm64
           # ONLY the signed APK, so the publish job attaches exactly one APK to the release.
           path: platforms/android/app/build/outputs/apk/nightly/*.apk
-          if-no-files-found: warn
+          if-no-files-found: error
 
   # ---- iOS IPA (non-blocking; attached if it builds) ----------------------
   ios:

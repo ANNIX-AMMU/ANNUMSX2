@@ -21,11 +21,7 @@
 #                         file is absent the build falls back to PGO=none rather
 #                         than failing, so a missing profile never breaks CI)
 #   OUT                   output apk path
-#   NIGHTLY_KEYSTORE / NIGHTLY_KS_PASS / NIGHTLY_KEY_ALIAS / NIGHTLY_KEY_PASS
-#                         stable signing key (recommended: add as a repo secret
-#                         so nightly-over-nightly updates install; otherwise a
-#                         throwaway debug key is generated and users must
-#                         reinstall between nightlies).
+#   ROTATION_*           existing nightly signing keystores, lineage, alias and passwords
 # ============================================================================
 set -euo pipefail
 
@@ -40,6 +36,15 @@ APK_ID="${APK_ID:-com.armsx2.nightly}"                        # separate package
 APP_LABEL="${APP_LABEL:-@string/app_name_nightly}"
 PROF="${PROF:-$ROOT_DIR/pgo/armsx2.profdata}"
 OUT="${OUT:-$ROOT_DIR/app/build/outputs/apk/nightly/ARMSX2-nightly-${VN}-vc${VC}.apk}"
+
+if ! [[ -n "${ROTATION_DEBUG_KS:-}"   && -f "${ROTATION_DEBUG_KS:-/nope}"   \
+   && -n "${ROTATION_RELEASE_KS:-}" && -f "${ROTATION_RELEASE_KS:-/nope}" \
+   && -n "${ROTATION_LINEAGE:-}"    && -f "${ROTATION_LINEAGE:-/nope}"    \
+   && -n "${ROTATION_RELEASE_KEY_ALIAS:-}" && -n "${ROTATION_RELEASE_KS_PASS:-}" ]]; then
+	printf '%s\n' 'FATAL: Nightly signing credentials are missing.' >&2
+	printf '%s\n' 'Configure the existing NIGHTLY_* keystores, lineage, alias and password in GitHub Actions.' >&2
+	exit 1
+fi
 
 # --- resolve Android SDK build-tools (Linux CI exports ANDROID_HOME/SDK_ROOT) ---
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -91,43 +96,17 @@ cp -f "$BUILT" "$UNS"
 zip -qd "$UNS" "META-INF/*" >/dev/null 2>&1 || true
 "$ZIPALIGN" -f -P 16 4 "$UNS" "$ALN"
 
-# --- sign ---------------------------------------------------------------------
-# Preferred: the SAME v3 rotation lineage as the hand-built releases (old debug
-# key for API<=32 --next-signer--> release key for API33+). Nightlies now ship a
-# distinct package (com.armsx2.nightly) and install beside the stable app, so this
-# no longer bridges to com.armsx2 — what it still guarantees is that every nightly
-# carries the SAME certificate, so one nightly updates over the previous nightly in
-# place. The three keystores + lineage arrive as repo secrets, decoded to files by
-# the workflow and passed in as ROTATION_* env vars. If they're absent we fall back
-# to a throwaway key and LOUDLY warn (that APK won't update over installed builds).
+# Sign with the existing nightly lineage so installed nightlies can update in place.
 rm -f "$OUT"
-if [[ -n "${ROTATION_DEBUG_KS:-}"   && -f "${ROTATION_DEBUG_KS:-/nope}"   \
-   && -n "${ROTATION_RELEASE_KS:-}" && -f "${ROTATION_RELEASE_KS:-/nope}" \
-   && -n "${ROTATION_LINEAGE:-}"    && -f "${ROTATION_LINEAGE:-/nope}"    \
-   && -n "${ROTATION_RELEASE_KEY_ALIAS:-}" && -n "${ROTATION_RELEASE_KS_PASS:-}" ]]; then
-	echo "Signing with the release rotation lineage (debug<=API32 -> release>=API33)."
-	"$APKSIGNER" sign \
-		--ks "$ROTATION_DEBUG_KS" --ks-key-alias "${ROTATION_DEBUG_ALIAS:-androiddebugkey}" \
-		--ks-pass "pass:${ROTATION_DEBUG_PASS:-android}" --key-pass "pass:${ROTATION_DEBUG_PASS:-android}" \
-		--next-signer \
-		--ks "$ROTATION_RELEASE_KS" --ks-key-alias "$ROTATION_RELEASE_KEY_ALIAS" \
-		--ks-pass "pass:$ROTATION_RELEASE_KS_PASS" --key-pass "pass:${ROTATION_RELEASE_KEY_PASS:-$ROTATION_RELEASE_KS_PASS}" \
-		--lineage "$ROTATION_LINEAGE" \
-		--in "$ALN" --out "$OUT"
-else
-	# FAIL CLOSED. A throwaway-signed nightly cannot update over a previously
-	# rotation-signed nightly (signature mismatch -> "App not installed"), and once
-	# published it strands every user who installs it — a certificate change can
-	# never update in place. So refuse to build rather than ship a non-updatable APK
-	# to a public release. (This is exactly how the first nightly-20260713 stranded
-	# users before the secrets were wired up.) Provide the ROTATION_* secrets; do not
-	# remove this guard.
-	echo "FATAL: ROTATION_* signing secrets not set — refusing to build a nightly that" >&2
-	echo "       would NOT install over existing nightlies. Set ROTATION_DEBUG_KS," >&2
-	echo "       ROTATION_RELEASE_KS, ROTATION_LINEAGE, ROTATION_RELEASE_KEY_ALIAS and" >&2
-	echo "       ROTATION_RELEASE_KS_PASS (see nightly.yml secrets)." >&2
-	exit 1
-fi
+echo "Signing with the release rotation lineage (debug<=API32 -> release>=API33)."
+"$APKSIGNER" sign \
+	--ks "$ROTATION_DEBUG_KS" --ks-key-alias "${ROTATION_DEBUG_ALIAS:-androiddebugkey}" \
+	--ks-pass "pass:${ROTATION_DEBUG_PASS:-android}" --key-pass "pass:${ROTATION_DEBUG_PASS:-android}" \
+	--next-signer \
+	--ks "$ROTATION_RELEASE_KS" --ks-key-alias "$ROTATION_RELEASE_KEY_ALIAS" \
+	--ks-pass "pass:$ROTATION_RELEASE_KS_PASS" --key-pass "pass:${ROTATION_RELEASE_KEY_PASS:-$ROTATION_RELEASE_KS_PASS}" \
+	--lineage "$ROTATION_LINEAGE" \
+	--in "$ALN" --out "$OUT"
 
 echo; echo "================= VERIFY ================="
 echo "-- core present --"

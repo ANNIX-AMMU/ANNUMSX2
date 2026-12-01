@@ -41,6 +41,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.common.GlassPanel
 import com.armsx2.ui.common.SettingSwitchRow
 import com.armsx2.ui.settings.controllerFocusable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,6 +178,8 @@ fun UpdaterEntry() {
                         try {
                             downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
                             state = UpdateState.Idle
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             state = UpdateState.Error("$downloadFailedPrefix: ${e.message}")
                         }
@@ -202,6 +205,7 @@ fun AutoUpdateGate() {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     val checkFailedPrefix = str("update.checkFailed")
+    val downloadFailedPrefix = str("update.downloadFailed")
 
     LaunchedEffect(Unit) {
         if (MainActivityRuntime.prefs.getBoolean("update.checkOnLaunch", false)) {
@@ -211,14 +215,17 @@ fun AutoUpdateGate() {
     }
 
     val s = state
-    if (s is UpdateState.Available || s is UpdateState.Downloading) {
+    if (s is UpdateState.Available || s is UpdateState.Downloading || s is UpdateState.Error) {
         val avail = s as? UpdateState.Available
         AlertDialog(
             onDismissRequest = { if (state !is UpdateState.Downloading) state = UpdateState.Idle },
             title = {
                 Text(
-                    if (state is UpdateState.Downloading) str("update.downloading")
-                    else "${str("update.available")}  ${avail?.version.orEmpty()}",
+                    when (state) {
+                        is UpdateState.Downloading -> str("update.downloading")
+                        is UpdateState.Error -> str("update.title")
+                        else -> "${str("update.available")}  ${avail?.version.orEmpty()}"
+                    },
                 )
             },
             text = {
@@ -231,6 +238,7 @@ fun AutoUpdateGate() {
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(progress = { cur.pct / 100f }, modifier = Modifier.fillMaxWidth())
                     }
+                    is UpdateState.Error -> Text(cur.msg, color = MaterialTheme.colorScheme.error)
                     else -> {}
                 }
             },
@@ -240,16 +248,21 @@ fun AutoUpdateGate() {
                         scope.launch {
                             try {
                                 downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
-                            } finally {
                                 state = UpdateState.Idle
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                state = UpdateState.Error("$downloadFailedPrefix: ${e.message}")
                             }
                         }
                     }) { Text(str("update.install")) }
                 }
             },
             dismissButton = {
-                if (state is UpdateState.Available) {
-                    TextButton(onClick = { state = UpdateState.Idle }) { Text(str("update.later")) }
+                if (state !is UpdateState.Downloading) {
+                    TextButton(onClick = { state = UpdateState.Idle }) {
+                        Text(str(if (state is UpdateState.Error) "action.cancel" else "update.later"))
+                    }
                 }
             },
         )
@@ -267,6 +280,8 @@ private suspend fun checkForUpdate(checkFailedPrefix: String): UpdateState = wit
         )
         if (offer != null) UpdateState.Available(offer.tag, offer.notes, offer.apkUrl)
         else UpdateState.UpToDate
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         UpdateState.Error("$checkFailedPrefix: ${e.message}")
     }
@@ -371,12 +386,15 @@ private fun httpGet(url: String): String {
     }
 }
 
+@Suppress("DEPRECATION")
 private suspend fun downloadAndInstall(context: Context, info: UpdateState.Available, onProgress: (Int) -> Unit) {
     val apk = withContext(Dispatchers.IO) {
-        val dir = File(context.externalCacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }  // keep only the current download
-        val out = File(dir, "annumsx2-update.apk")
-        require(AppReleaseSource.isOwnAsset(info.apkUrl)) { "Not an ANNUMSX2 release asset" }
+        require(AppReleaseSource.isOwnAsset(info.apkUrl)) { "Expected an ANNUMSX2 release asset" }
+        val cache = checkNotNull(context.externalCacheDir) { "Update cache is unavailable" }
+        val dir = File(cache, "updates").apply { mkdirs() }
+        val expiry = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        dir.listFiles()?.filter { it.lastModified() < expiry }?.forEach { it.delete() }
+        val out = File.createTempFile("annumsx2-update-", ".apk", dir)
         val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
@@ -403,10 +421,20 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
                     }
                 }
             }
+            check(total <= 0 || read == total) { "APK download is incomplete" }
+            val archive = checkNotNull(context.packageManager.getPackageArchiveInfo(out.path, 0)) {
+                "Downloaded file is not a valid APK"
+            }
+            check(archive.packageName == context.packageName) { "APK belongs to a different update channel" }
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+            check(versionCode >= BuildConfig.VERSION_CODE.toLong()) { "APK version code is older than the installed version" }
+            out
+        } catch (e: Exception) {
+            out.delete()
+            throw e
         } finally {
             conn.disconnect()
         }
-        out
     }
     // Hand the APK to the system package installer (user confirms the install).
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.updateprovider", apk)
