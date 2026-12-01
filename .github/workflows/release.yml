@@ -82,8 +82,10 @@ jobs:
           BASE_VN="$(sed -n 's/.*versionName = .* ?: "\([0-9.]*\)".*/\1/p' "$GRADLE_FILE")"
           BASE_VC="$(sed -n 's/.*versionCode = .* ?: \([0-9]*\).*/\1/p' "$GRADLE_FILE")"
           [ -n "$BASE_VN" ] && [ -n "$BASE_VC" ] || { echo "::error::Could not read the installed Android version baseline"; exit 1; }
-          if [ "$VC" -le "$BASE_VC" ] || [ "$VN" = "$BASE_VN" ] || [ "$(printf '%s\n' "$VN" "$BASE_VN" | sort -V | tail -1)" != "$VN" ]; then
-            echo "::error::Android release must exceed the bundled version $BASE_VN (code $BASE_VC)"
+          if [ "$VN" = "$BASE_VN" ]; then
+            [ "$VC" -eq "$BASE_VC" ] || { echo "::error::Android release $VN must use bundled version code $BASE_VC"; exit 1; }
+          elif [ "$VC" -le "$BASE_VC" ] || [ "$(printf '%s\n' "$VN" "$BASE_VN" | sort -V | tail -1)" != "$VN" ]; then
+            echo "::error::Android release must match or exceed the bundled version $BASE_VN (code $BASE_VC)"
             exit 1
           fi
 
