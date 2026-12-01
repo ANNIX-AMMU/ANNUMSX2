@@ -148,15 +148,22 @@ jobs:
       - name: Install Rust Android target
         run: rustup target add aarch64-linux-android
 
-      - name: Build release APK
-        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Test the ANNUMSX2 release feed and build Android APKs
+        run: ./gradlew :app:testGithubReleaseUnitTest :app:assembleGithubRelease :app:assemblePlayRelease --stacktrace
 
-      - name: Upload APK
+      - name: Upload ANNUMSX2 APK with live updater
         uses: actions/upload-artifact@v7
         with:
-          name: armsx2-android-arm64
-          path: platforms/android/app/build/outputs/apk/**/*.apk
-          if-no-files-found: warn
+          name: ANNUMSX2-Android-arm64-Live-Updater
+          path: platforms/android/app/build/outputs/apk/github/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload Play flavor APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ANNUMSX2-Android-arm64-Play
+          path: platforms/android/app/build/outputs/apk/play/release/*.apk
+          if-no-files-found: error
 
   # ---- iOS .app ----------------------------------------------------------
   ios:
