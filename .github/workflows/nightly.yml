@@ -253,10 +253,11 @@ jobs:
           # legacy "tools" package, so installing it fails the whole job.
           packages: platform-tools
 
+      # Gradle resolves the SDK platform from compileSdk, as in build-all.yml.
       - name: Install NDK + CMake
         run: |
           set +o pipefail
-          yes | sdkmanager "platforms;android-37" "ndk;29.0.14206865" "cmake;3.31.6" > /dev/null
+          yes | sdkmanager "ndk;29.0.14206865" "cmake;3.31.6" > /dev/null
 
       - name: Fetch shaderc third-party deps
         run: python3 app/src/main/cpp/3rdparty/shaderc/utils/git-sync-deps
