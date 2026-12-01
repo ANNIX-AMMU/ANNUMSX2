@@ -45,6 +45,11 @@ declare -a MANUAL_LIBS=(
 	"libshaderc_shared.so.1"
 )
 
+# Explicitly deploy the prefix build when the dependency builder provides it.
+if [ -f "$DEPSDIR/lib/libfreetype.so.6" ]; then
+    MANUAL_LIBS+=("libfreetype.so.6")
+fi
+
 set -e
 
 # Packaging tools must run on the build host and match the target AppImage.
