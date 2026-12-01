@@ -16,6 +16,8 @@
 // Modes can be combined; the binary runs each capture through each
 // requested mode in turn.
 
+#include <charconv>
+
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuReplay.h"
 #include "harness/VuSnapshot.h"
@@ -443,8 +445,11 @@ bool ParseArgs(int argc, char** argv, Options& opts)
 				std::fprintf(stderr, "vurunner: --dump-count requires an argument\n");
 				return false;
 			}
-			const long n = std::strtol(argv[++i], nullptr, 10);
-			if (n <= 0 || n > (1 << 16))
+			const std::string_view value = argv[++i];
+			const char* end = value.data() + value.size();
+			u32 n = 0;
+			const auto [parsed_end, error] = std::from_chars(value.data(), end, n);
+			if (error != std::errc() || parsed_end != end || n <= 0 || n > (1 << 16))
 			{
 				std::fprintf(stderr, "vurunner: --dump-count must be in (0, 65536]\n");
 				return false;
@@ -458,10 +463,13 @@ bool ParseArgs(int argc, char** argv, Options& opts)
 				std::fprintf(stderr, "vurunner: --cycles requires an argument\n");
 				return false;
 			}
-			const long n = std::strtol(argv[++i], nullptr, 10);
-			if (n < 0)
+			const std::string_view value = argv[++i];
+			const char* end = value.data() + value.size();
+			u32 n = 0;
+			const auto [parsed_end, error] = std::from_chars(value.data(), end, n);
+			if (error != std::errc() || parsed_end != end)
 			{
-				std::fprintf(stderr, "vurunner: --cycles must be >= 0\n");
+				std::fprintf(stderr, "vurunner: --cycles must be an unsigned 32-bit integer\n");
 				return false;
 			}
 			opts.cycle_override = static_cast<u32>(n);
@@ -473,8 +481,11 @@ bool ParseArgs(int argc, char** argv, Options& opts)
 				std::fprintf(stderr, "vurunner: --iters requires an argument\n");
 				return false;
 			}
-			const long n = std::strtol(argv[++i], nullptr, 10);
-			if (n <= 0 || n > (1 << 24))
+			const std::string_view value = argv[++i];
+			const char* end = value.data() + value.size();
+			u32 n = 0;
+			const auto [parsed_end, error] = std::from_chars(value.data(), end, n);
+			if (error != std::errc() || parsed_end != end || n <= 0 || n > (1 << 24))
 			{
 				std::fprintf(stderr, "vurunner: --iters must be in (0, 16M]\n");
 				return false;

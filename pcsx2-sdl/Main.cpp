@@ -301,9 +301,10 @@ bool Pcsx2SDL::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			}
 			s_requested_width = StringUtil::FromChars<u32>(std::string_view(mode, x_pos - mode)).value_or(0);
 			s_requested_height = StringUtil::FromChars<u32>(x_pos + 1).value_or(0);
-			if (s_requested_width == 0 || s_requested_height == 0)
+			if (s_requested_width == 0 || s_requested_height == 0 ||
+				s_requested_width > 8192 || s_requested_height > 8192)
 			{
-				std::fprintf(stderr, "Invalid --fullscreen-mode '%s'.\n", mode);
+				std::fprintf(stderr, "Invalid --fullscreen-mode '%s', expected dimensions from 1 to 8192.\n", mode);
 				return false;
 			}
 			continue;
