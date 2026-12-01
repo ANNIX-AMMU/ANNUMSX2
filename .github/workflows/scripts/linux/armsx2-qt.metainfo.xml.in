@@ -5,18 +5,18 @@
   <launchable type="desktop-id">net.armsx2.ARMSX2.desktop</launchable>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0+</project_license>
-  <name>ARMSX2</name>
+  <name>ANNUMSX2</name>
   <developer id="net.armsx2">
-    <name>ARMSX2 Team</name>
+    <name>ANNUMSX2 Community</name>
   </developer>
   <summary>PlayStation 2 emulator</summary>
   <description>
-    <p>ARMSX2 is a free and open-source PlayStation 2 (PS2) emulator. Its purpose is to emulate the PS2's hardware, using a combination of MIPS CPU Interpreters, Recompilers, and a Virtual Machine which manages hardware states and PS2 system memory. This allows you to play PS2 games on your PC, with many additional features and benefits.</p>
+    <p>ANNUMSX2 is a free and open-source PlayStation 2 (PS2) emulator. Its purpose is to emulate the PS2's hardware, using a combination of MIPS CPU Interpreters, Recompilers, and a Virtual Machine which manages hardware states and PS2 system memory. This allows you to play PS2 games on your PC, with many additional features and benefits.</p>
     <p>PlayStation 2 and PS2 are registered trademarks of Sony Interactive Entertainment. This application is not affiliated in any way with Sony Interactive Entertainment.</p>
   </description>
-  <url type="homepage">https://armsx2.net/</url>
-  <url type="vcs-browser">https://github.com/ARMSX2/ARMSX2</url>
-  <url type="bugtracker">https://github.com/ARMSX2/ARMSX2/issues</url>
+  <url type="homepage">https://github.com/ANNIX-AMMU/ANNUMSX2</url>
+  <url type="vcs-browser">https://github.com/ANNIX-AMMU/ANNUMSX2</url>
+  <url type="bugtracker">https://github.com/ANNIX-AMMU/ANNUMSX2/issues</url>
   <url type="donation">https://github.com/sponsors/ARMSX2</url>
   <url type="faq">https://pcsx2.net/docs/</url>
   <url type="help">https://discord.com/invite/S7VxwfS8w9</url>

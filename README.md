@@ -1,7 +1,11 @@
-# ARMSX2 — Native ARM64 JIT Fork of PCSX2
-[![All Platforms](https://img.shields.io/github/actions/workflow/status/ARMSX2/ARMSX2/build-all.yml?branch=master&label=All%20Platforms)](https://github.com/ARMSX2/ARMSX2/actions/workflows/build-all.yml)
+# ANNUMSX2 — Community Fork of ARMSX2
+[![All Platforms](https://img.shields.io/github/actions/workflow/status/ANNIX-AMMU/ANNUMSX2/build-all.yml?branch=master&label=All%20Platforms)](https://github.com/ANNIX-AMMU/ANNUMSX2/actions/workflows/build-all.yml)
 
-ARMSX2 is a free and open-source PlayStation 2 (PS2) emulator based on PCSX2. Its purpose is to emulate the PS2's hardware, using a combination of MIPS CPU [Interpreters](<https://en.wikipedia.org/wiki/Interpreter_(computing)>), [Recompilers](https://en.wikipedia.org/wiki/Dynamic_recompilation) and a [Virtual Machine](https://en.wikipedia.org/wiki/Virtual_machine) which manages hardware states and PS2 system memory. This allows you to play PS2 games on your phone, PC, or gaming handheld, with many additional features and benefits.
+ANNUMSX2 is a free and open-source PlayStation 2 (PS2) emulator forked from [ARMSX2](https://github.com/ARMSX2/ARMSX2), which is based on PCSX2.
+
+Its purpose is to emulate the PS2's hardware, using a combination of MIPS CPU [Interpreters](<https://en.wikipedia.org/wiki/Interpreter_(computing)>), [Recompilers](https://en.wikipedia.org/wiki/Dynamic_recompilation) and a [Virtual Machine](https://en.wikipedia.org/wiki/Virtual_machine) which manages hardware states and PS2 system memory. This allows you to play PS2 games on your phone, PC, or gaming handheld, with many additional features and benefits.
+
+Download builds from [ANNUMSX2 Releases](https://github.com/ANNIX-AMMU/ANNUMSX2/releases) and report issues to [ANNUMSX2 Issues](https://github.com/ANNIX-AMMU/ANNUMSX2/issues).
 
 ## Thank You
 
@@ -32,10 +36,10 @@ Still, we're just too passionate about making a good emulator to not use every t
 
 ## System Requirements
 
-ARMSX2 targets ARM64 across desktop (macOS, Windows, Linux) and mobile (Android, iOS/iPadOS), all from the single shared core. See [System Requirements](https://armsx2.net/docs/system-requirements) for details, and the [ARMSX2 docs](https://armsx2.net/docs/) for setup guides.
+ANNUMSX2 supports ARM64 across desktop (macOS, Windows, Linux) and mobile (Android, iOS/iPadOS), all from the single shared core. See [System Requirements](https://armsx2.net/docs/system-requirements) for details, and the [ARMSX2 docs](https://armsx2.net/docs/) for setup guides.
 
 Please note that a BIOS dump from a legitimately-owned PS2 console is required to use the emulator. See [Dumping your BIOS](https://armsx2.net/docs/dumping-bios) and [Importing your BIOS](https://armsx2.net/docs/importing-bios).
 
 ## Building
 
-Check out our [github actions](https://github.com/ARMSX2/ARMSX2/actions/workflows/build-all.yml) for the latest build recipe
+Check out our [github actions](https://github.com/ANNIX-AMMU/ANNUMSX2/actions/workflows/build-all.yml) for the latest build recipe

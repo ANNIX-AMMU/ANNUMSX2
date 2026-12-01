@@ -126,7 +126,7 @@ jobs:
             # Single-quoted: the backticks are Markdown code, not command substitution.
             # Angle brackets would be eaten by GitHub's HTML sanitizer, so spell the
             # placeholders out instead.
-            echo 'Every download is named `ARMSX2-nightly-DATE-COMMIT-PLATFORM`, so builds'
+            echo 'Every download is named `ANNUMSX2-nightly-DATE-COMMIT-PLATFORM`, so builds'
             echo 'from different nights stay distinguishable after you have downloaded them.'
             echo
             echo "- macOS arm64: macOS-arm64.tar.xz"

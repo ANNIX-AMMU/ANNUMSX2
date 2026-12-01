@@ -27,8 +27,8 @@ platforms/ios/CMakeLists.txt
 ## Clone
 
 ```sh
-git clone --recursive -b armsx2-ios https://github.com/ARMSX2/ARMSX2.git
-cd ARMSX2
+git clone --recursive https://github.com/ANNIX-AMMU/ANNUMSX2.git
+cd ANNUMSX2
 git submodule update --init --recursive
 ```
 
