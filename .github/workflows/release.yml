@@ -73,21 +73,45 @@ jobs:
           [[ "$VN" =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::version '$VN' is not like 2.8.5"; exit 1; }
           [[ "$VC" =~ ^[0-9]+$ ]] || { echo "::error::version_code '$VC' is not a number"; exit 1; }
 
-      # A versionCode at or below the installed one makes Android refuse the update, and
-      # nothing about the APK itself shows that. Compare against the last stable release.
-      - name: Check the versionCode goes up
+      - uses: actions/checkout@v7
+
+      - name: Check the Android release is newer
+        if: inputs.android
         run: |
-          LATEST="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts -L 100 \
-            --json tagName --jq '[.[] | .tagName | select(test("^[0-9]+[.][0-9]+"))] | .[0]')"
-          if [ -z "$LATEST" ]; then
-            echo "No previous stable release; skipping."
+          GRADLE_FILE=platforms/android/app/build.gradle.kts
+          BASE_VN="$(sed -n 's/.*versionName = .* ?: "\([0-9.]*\)".*/\1/p' "$GRADLE_FILE")"
+          BASE_VC="$(sed -n 's/.*versionCode = .* ?: \([0-9]*\).*/\1/p' "$GRADLE_FILE")"
+          [ -n "$BASE_VN" ] && [ -n "$BASE_VC" ] || { echo "::error::Could not read the installed Android version baseline"; exit 1; }
+          if [ "$VC" -le "$BASE_VC" ] || [ "$VN" = "$BASE_VN" ] || [ "$(printf '%s\n' "$VN" "$BASE_VN" | sort -V | tail -1)" != "$VN" ]; then
+            echo "::error::Android release must exceed the bundled version $BASE_VN (code $BASE_VC)"
+            exit 1
+          fi
+
+          # The fork also has numeric releases containing only a ZIP or desktop assets.
+          # Compare against the newest stable release that actually published a sideload APK.
+          MATCH="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            [.[] | select(.draft == false and .prerelease == false)
+             | select(.tag_name | test("^v?[0-9]+([.][0-9]+)+$"))
+             | .tag_name as $tag
+             | .assets[] | select(.name | endswith(".apk"))
+             | [$tag, .name]] | sort_by(.[0] | sub("^v"; "") | split(".") | map(tonumber))
+             | group_by(.[0] | sub("^v"; "") | split(".") | map(tonumber)) | last // []
+             | sort_by(.[1] | endswith("-sdk26.apk")) | last // []
+             | @tsv')"
+          if [ -z "$MATCH" ]; then
+            echo "No previous stable release with a direct APK."
             exit 0
           fi
-          gh release download "$LATEST" -R "$GITHUB_REPOSITORY" -p '*-sdk26.apk' -O last.apk
+          IFS=$'\t' read -r LATEST APK_NAME <<< "$MATCH"
+          gh release download "$LATEST" -R "$GITHUB_REPOSITORY" -p "$APK_NAME" -O last.apk
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
           LAST_VC="$("$AAPT" dump badging last.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
-          echo "$LATEST has versionCode $LAST_VC"
-          [ "$VC" -gt "$LAST_VC" ] || { echo "::error::version_code $VC must be higher than $LATEST's $LAST_VC"; exit 1; }
+          [ -n "$LAST_VC" ] || { echo "::error::Could not read versionCode from $APK_NAME"; exit 1; }
+          LAST_VN="${LATEST#v}"
+          if [ "$VC" -le "$LAST_VC" ] || [ "$VN" = "$LAST_VN" ] || [ "$(printf '%s\n' "$VN" "$LAST_VN" | sort -V | tail -1)" != "$VN" ]; then
+            echo "::error::Android release must exceed $LAST_VN (code $LAST_VC)"
+            exit 1
+          fi
 
       # gh api prints a 404's error body on stdout, so a missing tag is told by the exit status, not by
       # empty output. Any other failure to read it ends in the create, which refuses an existing tag.
@@ -183,13 +207,13 @@ jobs:
 
       - name: Decode the signing keys
         env:
-          DEBUG_KS_B64: ${{ secrets.NIGHTLY_DEBUG_KS_B64 }}
-          RELEASE_KS_B64: ${{ secrets.NIGHTLY_RELEASE_KS_B64 }}
-          LINEAGE_B64: ${{ secrets.NIGHTLY_LINEAGE_B64 }}
-        run: |
-          printf '%s' "$DEBUG_KS_B64"   | base64 -d > "$RUNNER_TEMP/debug.jks"
-          printf '%s' "$RELEASE_KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          printf '%s' "$LINEAGE_B64"    | base64 -d > "$RUNNER_TEMP/lineage.bin"
+          ROTATION_DEBUG_KS_B64: ${{ secrets.NIGHTLY_DEBUG_KS_B64 }}
+          ROTATION_RELEASE_KS_B64: ${{ secrets.NIGHTLY_RELEASE_KS_B64 }}
+          ROTATION_LINEAGE_B64: ${{ secrets.NIGHTLY_LINEAGE_B64 }}
+          ROTATION_RELEASE_KS_PASS: ${{ secrets.NIGHTLY_RELEASE_KS_PASS }}
+          ROTATION_RELEASE_KEY_ALIAS: ${{ secrets.NIGHTLY_RELEASE_KEY_ALIAS }}
+          ROTATION_RELEASE_KEY_PASS: ${{ secrets.NIGHTLY_RELEASE_KEY_PASS }}
+        run: bash "$GITHUB_WORKSPACE/.github/workflows/scripts/android/decode-signing.sh"
 
       - name: Build ${{ matrix.target }} APK
         env:
@@ -290,7 +314,7 @@ jobs:
       - name: Upload in order
         run: |
           if [ "$ANDROID" = "true" ]; then
-            gh release view "$VN" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+            gh release view "$VN" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".apk"))' \
               | while read -r name; do gh release delete-asset "$VN" "$name" -R "$GITHUB_REPOSITORY" -y; done
             for f in \
               "out/ANNUMSX2-${VN}-legacy-armv8.0-sdk26.apk" \
@@ -298,7 +322,7 @@ jobs:
               "out/ANNUMSX2-${VN}-a13-armv8.2-sdk33.apk" \
               "out/ANNUMSX2-${VN}-a15-armv8.2-sdk35.apk" \
               "out/ANNUMSX2-${VN}-Linux-arm64.AppImage"; do
-              gh release upload "$VN" "$f" -R "$GITHUB_REPOSITORY"
+              gh release upload "$VN" "$f" -R "$GITHUB_REPOSITORY" --clobber
             done
           else
             # Linux only: the APKs are uploaded by hand, so replace just the AppImages and
