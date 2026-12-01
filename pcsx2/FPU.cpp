@@ -72,7 +72,12 @@ bool g_eeFprSlotsRelocated = false;
 
 void eeFprSyncSlotFormat()
 {
+	#if defined(__aarch64__) || defined(_M_ARM64)
 	const bool want = CHECK_FPU_FULL;
+#else
+	// The x86 recompiler loads and stores architectural words directly.
+	const bool want = false;
+#endif
 	if (want == g_eeFprSlotsRelocated)
 		return;
 

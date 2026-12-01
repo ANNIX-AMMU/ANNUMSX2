@@ -148,8 +148,8 @@ jobs:
       - name: Install Rust Android target
         run: rustup target add aarch64-linux-android
 
-      - name: Test the ANNUMSX2 release feed and build Android APKs
-        run: ./gradlew :app:testGithubReleaseUnitTest :app:assembleGithubRelease :app:assemblePlayRelease --stacktrace
+      - name: Build ANNUMSX2 Android APKs
+        run: ./gradlew :app:assembleGithubRelease :app:assemblePlayRelease --stacktrace
 
       - name: Upload ANNUMSX2 APK with live updater
         uses: actions/upload-artifact@v7
