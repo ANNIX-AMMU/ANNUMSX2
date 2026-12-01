@@ -17,6 +17,8 @@ import com.armsx2.arcade.ArcadeFiles
 import com.armsx2.runtime.MainActivityRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
@@ -100,6 +102,7 @@ class GameLibraryRepository(private val context: Context) {
                 DocumentFile.fromTreeUri(context, uri)?.let { scanDocumentTree(it, collected, 0, maxDepth) }
             }
         }
+        currentCoroutineContext().ensureActive()
         collected.values.sortedBy { it.title.lowercase() }.also { saveCache(directories, withoutSubfolders, it) }
     }
 
@@ -197,16 +200,22 @@ class GameLibraryRepository(private val context: Context) {
         }
     }
 
-    private fun scanDocumentTree(
+    private suspend fun scanDocumentTree(
         directory: DocumentFile,
         output: MutableMap<String, GameInfo>,
         depth: Int,
         maxDepth: Int = MaxScanDepth,
     ) {
         if (depth > maxDepth) return
+        val scanContext = currentCoroutineContext()
+        scanContext.ensureActive()
         val children = runCatching { directory.listFiles() }.getOrNull() ?: return
         // Every name is a provider query, so each child's is asked for once.
-        val names = children.associateWith { it.name }
+        val names = children.associateWith {
+            scanContext.ensureActive()
+            it.name
+        }
+        val childrenByName = children.reversed().associateBy { names[it] }
         val arcade = ArcadeClaims(children.filter { Arcade.isAcGameName(names[it]) && !it.isDirectory }
             .associate { it.uri.toString() to Arcade.read(context, it.uri.toString()) })
         // Arcade games kept as their own files: an image named after its game is the game, and nothing of
@@ -215,9 +224,10 @@ class GameLibraryRepository(private val context: Context) {
             names = names.values.filterNotNull(),
             folderId = ArcadeFiles.idIn(runCatching { directory.name }.getOrNull()),
             covered = arcade.gameIds,
-            sizeOf = { n -> children.firstOrNull { names[it] == n }?.let { runCatching { it.length() }.getOrNull() } ?: 0L },
+            sizeOf = { n -> childrenByName[n]?.let { runCatching { it.length() }.getOrNull() } ?: 0L },
         )
         children.forEach { file ->
+            scanContext.ensureActive()
             if (file.isDirectory) {
                 if (!arcade.ownsFolder(names[file])) scanDocumentTree(file, output, depth + 1, maxDepth)
                 return@forEach
@@ -237,12 +247,14 @@ class GameLibraryRepository(private val context: Context) {
                 output.putIfAbsent(file.uri.toString(), createArcadeGame(file.uri, name, game))
                 return@forEach
             }
-            val probe = if (extension in probeExtensions) probeDocument(file.uri) else null
-            output.putIfAbsent(file.uri.toString(), createGame(file.uri, name, extension, probe))
+            output.getOrPut(file.uri.toString()) {
+                val probe = if (extension in probeExtensions) probeDocument(file.uri) else null
+                createGame(file.uri, name, extension, probe)
+            }
         }
     }
 
-    private fun scanRawDirectory(
+    private suspend fun scanRawDirectory(
         directory: File,
         output: MutableMap<String, GameInfo>,
         depth: Int,
@@ -250,6 +262,8 @@ class GameLibraryRepository(private val context: Context) {
         maxDepth: Int = MaxScanDepth,
     ) {
         if (depth > maxDepth) return
+        val scanContext = currentCoroutineContext()
+        scanContext.ensureActive()
         val children = runCatching { directory.listFiles() }.getOrNull() ?: return
         val arcadeScan = Arcade.EXTENSION in accept
         val arcade = ArcadeClaims(if (!arcadeScan) emptyMap() else children
@@ -262,6 +276,7 @@ class GameLibraryRepository(private val context: Context) {
             sizeOf = { n -> File(directory, n).length() },
         )
         children.forEach { file ->
+            scanContext.ensureActive()
             if (file.isDirectory) {
                 if (!arcade.ownsFolder(file.name)) scanRawDirectory(file, output, depth + 1, accept, maxDepth)
                 return@forEach
@@ -281,8 +296,10 @@ class GameLibraryRepository(private val context: Context) {
                 output.putIfAbsent(uri.toString(), createArcadeGame(uri, file.name, game))
                 return@forEach
             }
-            val probe = if (extension in probeExtensions) probeRaw(file) else null
-            output.putIfAbsent(uri.toString(), createGame(uri, file.name, extension, probe))
+            output.getOrPut(uri.toString()) {
+                val probe = if (extension in probeExtensions) probeRaw(file) else null
+                createGame(uri, file.name, extension, probe)
+            }
         }
     }
 
