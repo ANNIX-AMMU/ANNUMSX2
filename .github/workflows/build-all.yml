@@ -149,7 +149,21 @@ jobs:
         run: rustup target add aarch64-linux-android
 
       - name: Build ANNUMSX2 Android APKs
-        run: ./gradlew :app:assembleGithubRelease :app:assemblePlayRelease --stacktrace
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/annumsx2-android-gradle.log"
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleGithubRelease :app:assemblePlayRelease --stacktrace 2>&1 | tee "$log"; then
+              exit 0
+            else
+              result=${PIPESTATUS[0]}
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'repo\.maven\.apache\.org.*(status code 429|429 Too Many Requests)' "$log"; then
+              exit "$result"
+            fi
+            echo "::warning::Maven Central rate limited Gradle on attempt $attempt. Retrying after backoff."
+            sleep "$((30 * attempt))"
+          done
 
       - name: Upload ANNUMSX2 APK with live updater
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
