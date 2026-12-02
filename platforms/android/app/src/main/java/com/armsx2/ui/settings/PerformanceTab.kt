@@ -9,13 +9,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.armsx2.GpuInfo
 import com.armsx2.config.Settings
 import com.armsx2.i18n.str
 import com.armsx2.ui.InGameOverlay
 import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** The lag bounds the IOP thread's picker offers, in EE cycles. 4915200 is one frame and the default of
@@ -140,14 +144,44 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 ),
                 mtvu = com.armsx2.DeviceTier.mtvuDefault(),
             )
-            // -1 = no preset matches (custom): no segment highlighted.
-            val idx = when (s) { safe -> 0; fast -> 1; lowEnd -> 2; else -> -1 }
+            val experimentalGraphics = s.copy(
+                output = s.output.copy(upscaleFloat = 1.0f),
+                graphics = s.graphics.copy(
+                    texturePreloading = 1,
+                    fxaa = false,
+                    shaderChainEnabled = false,
+                    maxAnisotropy = 0,
+                ),
+                emuCore = s.emuCore.copy(autoTune = true),
+            )
+            val presets = listOf(safe, fast, lowEnd, experimentalGraphics)
             SegmentedRow(
                 label = str("perf.speedhackProfile.label"),
-                options = listOf(str("perf.speedhackProfile.optimal"), str("perf.speedhackProfile.fast"), str("perf.speedhackProfile.lowEnd")),
-                selectedIndex = idx,
-                onChange = { when (it) { 0 -> apply(safe); 1 -> apply(fast); 2 -> apply(lowEnd) } },
+                options = listOf(
+                    str("perf.speedhackProfile.optimal"),
+                    str("perf.speedhackProfile.fast"),
+                    str("perf.speedhackProfile.lowEnd"),
+                    str("perf.speedhackProfile.experimentalGraphics"),
+                ),
+                selectedIndex = presets.indexOf(s),
+                onChange = { index -> apply(presets[index]) },
             )
+            if (s == experimentalGraphics) {
+                val driver = produceState<GpuInfo.GlStrings?>(null) {
+                    value = withContext(Dispatchers.IO) { GpuInfo.glStrings() }
+                }.value
+                HelpText(str("perf.speedhackProfile.experimentalGraphicsHelp"))
+                driver?.let {
+                    val identity = listOfNotNull(it.renderer, it.version)
+                        .filter(String::isNotBlank).joinToString(" · ")
+                    HelpText(
+                        str("perf.speedhackProfile.systemDriver").replace(
+                            "%s",
+                            identity.ifBlank { str("perf.speedhackProfile.unknownDriver") },
+                        ),
+                    )
+                }
+            }
         }
         HelpText(str("perf.speedhackProfile.help"))
         SettingsDivider()
