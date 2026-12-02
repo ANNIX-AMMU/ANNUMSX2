@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="${1:-$(pwd)}"; BUILD="${2:-$ROOT/build}"; OUT="${3:-$ROOT/ci-artifacts}"; VERSION="${VERSION:-0.1.2}"
+ROOT="${1:-$(pwd)}"; BUILD="${2:-$ROOT/build}"; OUT="${3:-$ROOT/ci-artifacts}"; VERSION="${VERSION:-2.6.2}"
 PKG="$ROOT/build/annumsx2-deb"; rm -rf "$PKG"
 mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/256x256/apps" "$PKG/usr/share/doc/annumsx2"
 BIN="$(find "$BUILD" -type f -name armsx2-qt -perm -111 | head -1)"; test -n "$BIN"
