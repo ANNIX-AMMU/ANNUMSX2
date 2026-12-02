@@ -1766,7 +1766,10 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			}
 			else if (CHECK_ARG_PARAM("-clear-shader-cache-at-frame"))
 			{
-				s_clear_shader_cache_frame = StringUtil::FromChars<s32>(argv[++i]).value_or(-1);
+				const auto frame = ParseNumericArg<s32>("-clear-shader-cache-at-frame", argv[++i]);
+				if (!frame)
+					return false;
+				s_clear_shader_cache_frame = *frame;
 				continue;
 			}
 			else if (CHECK_ARG("-precompile-pipelines"))

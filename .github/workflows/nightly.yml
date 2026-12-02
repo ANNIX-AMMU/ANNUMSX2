@@ -44,10 +44,6 @@ jobs:
           fetch-depth: 0     # needed for the 24h commit count below
           fetch-tags: true   # previous-nightly tag for the changelog, and the version fallback
       - id: check
-        env:
-          # Read access for `gh release list`. Available in-repo regardless of the
-          # workflow-level contents:write permission.
-          GH_TOKEN: ${{ github.token }}
         run: |
           DATE=$(date -u +%Y%m%d)
           SHA=$(git rev-parse --short HEAD)
@@ -63,22 +59,11 @@ jobs:
           # Nightly version identity, computed once here and handed to the Android
           # job, which checks out shallowly and has no tags.
           #
-          # Base = newest STABLE release tag from the Releases API, not a tag scan.
-          # ARMSX2/ARMSX2 carries PCSX2's full tag history (~808 v2.x tags) and those
-          # are tag-only, never releases, so the API is the authoritative "what did
-          # ARMSX2 ship" source. The digit-prefix filter drops the iOS release channel
-          # (tags like iOSv2.5.2, which publish no APK). Result reads like
-          # 2.6.9-nightly.20260918.58c812a77a. Falls back to the nearest reachable
-          # non-nightly git tag if the API is unreachable.
-          # versionCode is the UTC date as YYYYMMDD: monotonic night over night,
-          # self-describing, and inside int32 until 2147.
-          BASE_TAG="$(gh release list -R "${GITHUB_REPOSITORY}" --exclude-pre-releases --exclude-drafts -L 100 \
-            --json tagName --jq '[.[] | .tagName | select(test("^[0-9]+[.][0-9]+"))] | .[0]' 2>/dev/null || true)"
-          if [ -z "$BASE_TAG" ]; then
-            BASE_TAG="$(git describe --abbrev=0 --tags --exclude 'nightly-*' 2>/dev/null || true)"
-            BASE_TAG="${BASE_TAG#v}"
-          fi
-          VN="${BASE_TAG:-0.0.0}-nightly.${DATE}.${SHA}"
+          # The repository contains imported tags and non-Android releases.
+          # Use the Android source version as the nightly base.
+          BASE_VN="$(sed -n 's/.*versionName = .* ?: "\([0-9.]*\)".*/\1/p' platforms/android/app/build.gradle.kts)"
+          [ -n "$BASE_VN" ] || { echo "::error::Could not read the Android version baseline"; exit 1; }
+          VN="${BASE_VN}-nightly.${DATE}.${SHA}"
           VC="$DATE"
           echo "date=$DATE"       >> "$GITHUB_OUTPUT"
           echo "sha=$SHA"         >> "$GITHUB_OUTPUT"
@@ -134,7 +119,7 @@ jobs:
             echo "- Windows arm64: Windows-arm64.zip"
             echo "- RetroArch on Linux arm64: Linux-arm64-libretro-core.tar.zst"
             echo "- Bare-display kmsdrm handhelds: Linux-arm64-SDL-handheld.tar.zst (Rocknix and Batocera run compositors, so use the Qt AppImage there instead)"
-            echo "- Android: Android-arm64.apk (installs as ARMSX2 Nightly, alongside the stable app)"
+            echo "- Android: Android-arm64.apk (installs as ANNUMSX2 Nightly, alongside the stable app)"
             echo "- iOS: iOS-arm64.ipa, unsigned, sideload it (installs as ARMSX2 Nightly, alongside the stable app)"
             echo
             # Temporary while old com.armsx2 nightlies are still installed. The old updater shows
@@ -240,11 +225,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -269,44 +254,29 @@ jobs:
       - name: Install Rust Android target
         run: rustup target add aarch64-linux-android
 
-      # PGO nightly: PGO=optimize so the nightly matches release performance,
-      # then rotation signing. See tools/ci-nightly.sh.
-      - name: Build PGO APK
+      - name: Decode the signing keys
         env:
-          FLAVOR: Github
-          # Separate package + label so nightly installs BESIDE stable com.armsx2 instead of
-          # replacing it. This is also what keeps the nightly's in-app updater on the nightly
-          # channel: the app is built with -Parmsx2.channel=nightly (see ci-nightly.sh).
-          APK_ID: com.armsx2.nightly
-          # Version identity comes from the gate job, which has full history + tags. Do NOT
-          # recompute here: this job checks out one commit with no tags, and the old inline
-          # grep simply matched the hardcoded 2.6.1 fallback in build.gradle.kts, so every
-          # nightly reported 2.6.1.
-          VC: ${{ needs.gate.outputs.version_code }}
-          VN: ${{ needs.gate.outputs.version_name }}
-          # Rotation signing keeps every nightly on ONE certificate so a nightly updates over
-          # the previous nightly. Add these repo secrets (base64 the keystores + lineage.bin):
-          #   NIGHTLY_DEBUG_KS_B64      = base64 of the <=API32 debug keystore (f942d6bb)
-          #   NIGHTLY_RELEASE_KS_B64    = base64 of armsx2_release.jks (df91c9ce)
-          #   NIGHTLY_LINEAGE_B64       = base64 of the signing lineage .bin
-          #   NIGHTLY_RELEASE_KS_PASS / NIGHTLY_RELEASE_KEY_ALIAS / NIGHTLY_RELEASE_KEY_PASS
-          # Without them the script refuses to build (a throwaway key would strand users).
           ROTATION_DEBUG_KS_B64: ${{ secrets.NIGHTLY_DEBUG_KS_B64 }}
           ROTATION_RELEASE_KS_B64: ${{ secrets.NIGHTLY_RELEASE_KS_B64 }}
           ROTATION_LINEAGE_B64: ${{ secrets.NIGHTLY_LINEAGE_B64 }}
           ROTATION_RELEASE_KS_PASS: ${{ secrets.NIGHTLY_RELEASE_KS_PASS }}
           ROTATION_RELEASE_KEY_ALIAS: ${{ secrets.NIGHTLY_RELEASE_KEY_ALIAS }}
           ROTATION_RELEASE_KEY_PASS: ${{ secrets.NIGHTLY_RELEASE_KEY_PASS }}
-        run: |
-          if [ -n "$ROTATION_DEBUG_KS_B64" ] && [ -n "$ROTATION_RELEASE_KS_B64" ] && [ -n "$ROTATION_LINEAGE_B64" ]; then
-            printf '%s' "$ROTATION_DEBUG_KS_B64"   | base64 -d > "$RUNNER_TEMP/debug.jks"
-            printf '%s' "$ROTATION_RELEASE_KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            printf '%s' "$ROTATION_LINEAGE_B64"    | base64 -d > "$RUNNER_TEMP/lineage.bin"
-            export ROTATION_DEBUG_KS="$RUNNER_TEMP/debug.jks"
-            export ROTATION_RELEASE_KS="$RUNNER_TEMP/release.jks"
-            export ROTATION_LINEAGE="$RUNNER_TEMP/lineage.bin"
-          fi
-          bash tools/ci-nightly.sh
+        run: bash "$GITHUB_WORKSPACE/.github/workflows/scripts/android/decode-signing.sh"
+
+      - name: Build PGO APK
+        env:
+          FLAVOR: Github
+          APK_ID: com.armsx2.nightly
+          VC: ${{ needs.gate.outputs.version_code }}
+          VN: ${{ needs.gate.outputs.version_name }}
+          ROTATION_DEBUG_KS: ${{ runner.temp }}/debug.jks
+          ROTATION_RELEASE_KS: ${{ runner.temp }}/release.jks
+          ROTATION_LINEAGE: ${{ runner.temp }}/lineage.bin
+          ROTATION_RELEASE_KS_PASS: ${{ secrets.NIGHTLY_RELEASE_KS_PASS }}
+          ROTATION_RELEASE_KEY_ALIAS: ${{ secrets.NIGHTLY_RELEASE_KEY_ALIAS }}
+          ROTATION_RELEASE_KEY_PASS: ${{ secrets.NIGHTLY_RELEASE_KEY_PASS }}
+        run: bash tools/ci-nightly.sh
 
       - name: Upload APK
         uses: actions/upload-artifact@v7

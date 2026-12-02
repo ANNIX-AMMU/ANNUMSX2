@@ -344,8 +344,8 @@ private fun apkAssetForThisDevice(release: JSONObject): String? {
     var a13: String? = null
     var a15: String? = null
     for (i in 0 until assets.length()) {
-        val a = assets.getJSONObject(i)
-        val name = a.getString("name")
+        val a = assets.optJSONObject(i) ?: continue
+        val name = a.optString("name")
         if (!name.endsWith(".apk", ignoreCase = true)) continue
         val url = a.optString("browser_download_url")
         if (!AppReleaseSource.isOwnAsset(url)) continue
@@ -427,7 +427,7 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
             }
             check(archive.packageName == context.packageName) { "APK belongs to a different update channel" }
             val versionCode = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
-            check(versionCode >= BuildConfig.VERSION_CODE.toLong()) { "APK version code is older than the installed version" }
+            check(versionCode > BuildConfig.VERSION_CODE.toLong()) { "APK version code must be newer than the installed version" }
             out
         } catch (e: Exception) {
             out.delete()

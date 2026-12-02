@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -371,7 +372,12 @@ int main(int argc, char* argv[])
 		{
 			std::string v;
 			next(&v);
-			opt.timeout_s = std::max(1, std::atoi(v.c_str()));
+			const auto [end, error] = std::from_chars(v.data(), v.data() + v.size(), opt.timeout_s);
+		if (error != std::errc() || end != v.data() + v.size() || opt.timeout_s < 1)
+		{
+			std::fprintf(stderr, "--timeout requires a positive integer in seconds\n");
+			return 2;
+		}
 		}
 		else if (a == "-h" || a == "--help")
 		{

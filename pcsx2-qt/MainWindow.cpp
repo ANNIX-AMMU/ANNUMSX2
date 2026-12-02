@@ -2114,9 +2114,8 @@ void MainWindow::checkForUpdates(bool display_message, bool force_check)
 
 			QString message;
 #ifdef _WIN32
-			message = tr("<p>Sorry, you are trying to update an ARMSX2 version which is not an official GitHub release. To "
-						 "prevent incompatibilities, the auto-updater is only enabled on official builds.</p>"
-						 "<p>To obtain an official build, please download from the link below:</p>"
+			message = tr("<p>This ANNUMSX2 build does not support automatic installation of GitHub releases. To "
+						 "update manually, use the ANNUMSX2 release page.</p>"
 						 "<p><a href=\"https://github.com/ANNIX-AMMU/ANNUMSX2/releases\">https://github.com/ANNIX-AMMU/ANNUMSX2/releases</a></p>");
 #else
 			message = tr("Automatic updating is not supported on the current platform.");

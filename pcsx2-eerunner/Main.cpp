@@ -2105,7 +2105,13 @@ void EERunner::SettingsOverride()
 	// Unsynchronized keeps all CPU-side copy work but skips the fence wait — isolates the
 	// stall; NoReadbacks/Disabled also skip the copies. 1-4 are NOT render-accurate; A/B only.
 	if (const char* e = std::getenv("EERUNNER_HWDL"))
-		s_settings_interface.SetIntValue("EmuCore/GS", "HWDownloadMode", atoi(e));
+		{
+		const auto mode = StringUtil::FromChars<int>(e);
+		if (mode && *mode >= 0 && *mode <= 4)
+			s_settings_interface.SetIntValue("EmuCore/GS", "HWDownloadMode", *mode);
+		else
+			Console.Warning("Ignoring invalid EERUNNER_HWDL '%s' (expected 0..4).", e);
+	}
 
 	// EERUNNER_SPINCPU=1 sets EmuCore/GS HWSpinCPUForReadbacks: fence waits at GPU
 	// readbacks spin instead of sleeping, cutting the scheduler wake latency that
