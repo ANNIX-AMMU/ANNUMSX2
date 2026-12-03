@@ -329,6 +329,8 @@ data class EmuCoreSettings(
      *  performance settings one at a time and keeps the ones that help, saved in the game's own settings
      *  (see [com.armsx2.config.AutoTuneStore]). Off by default. */
     val autoTune: Boolean = false,
+    /** Android UI preference used to break ties between matching performance presets. */
+    val performanceProfile: String = "",
     /** RetroAchievements' options, the [Achievements] INI section. */
     val achievements: AchievementsSettings = AchievementsSettings(),
     /** EmuCore/EnablePINE — the IPC server external tools drive the emulator through
@@ -2045,6 +2047,7 @@ data class Settings(
         put("enableFastBoot", emuCore.enableFastBoot)
         put("hostFs", emuCore.hostFs)
         put("autoTune", emuCore.autoTune)
+        put("performanceProfile", emuCore.performanceProfile)
         put("achievementsEnabled", emuCore.achievements.enabled)
         put("achievementsHardcore", emuCore.achievements.hardcore)
         put("achievementsNotifications", emuCore.achievements.notifications)
@@ -2398,6 +2401,7 @@ data class Settings(
                     enableFastBoot = json.optBoolean("enableFastBoot", def.emuCore.enableFastBoot),
                     hostFs = json.optBoolean("hostFs", def.emuCore.hostFs),
                     autoTune = json.optBoolean("autoTune", def.emuCore.autoTune),
+                    performanceProfile = json.optString("performanceProfile", def.emuCore.performanceProfile),
                     achievements = AchievementsSettings(
                     enabled = json.optBoolean("achievementsEnabled", def.emuCore.achievements.enabled),
                     hardcore = json.optBoolean("achievementsHardcore", def.emuCore.achievements.hardcore),
@@ -2709,6 +2713,7 @@ data class Settings(
             if (current.emuCore.enableFastBoot != base.emuCore.enableFastBoot) j.put("enableFastBoot", current.emuCore.enableFastBoot)
             if (current.emuCore.hostFs != base.emuCore.hostFs) j.put("hostFs", current.emuCore.hostFs)
             if (current.emuCore.autoTune != base.emuCore.autoTune) j.put("autoTune", current.emuCore.autoTune)
+            if (current.emuCore.performanceProfile != base.emuCore.performanceProfile) j.put("performanceProfile", current.emuCore.performanceProfile)
             if (current.emuCore.achievements.enabled != base.emuCore.achievements.enabled) j.put("achievementsEnabled", current.emuCore.achievements.enabled)
             if (current.emuCore.achievements.hardcore != base.emuCore.achievements.hardcore) j.put("achievementsHardcore", current.emuCore.achievements.hardcore)
             if (current.emuCore.achievements.notifications != base.emuCore.achievements.notifications) j.put("achievementsNotifications", current.emuCore.achievements.notifications)
@@ -2989,6 +2994,7 @@ data class Settings(
                 enableFastBoot = if (overrides.has("enableFastBoot")) overrides.getBoolean("enableFastBoot") else base.emuCore.enableFastBoot,
                 hostFs = if (overrides.has("hostFs")) overrides.getBoolean("hostFs") else base.emuCore.hostFs,
                 autoTune = if (overrides.has("autoTune")) overrides.getBoolean("autoTune") else base.emuCore.autoTune,
+                performanceProfile = if (overrides.has("performanceProfile")) overrides.getString("performanceProfile") else base.emuCore.performanceProfile,
                 achievements = AchievementsSettings(
                 enabled = if (overrides.has("achievementsEnabled")) overrides.getBoolean("achievementsEnabled") else base.emuCore.achievements.enabled,
                 hardcore = if (overrides.has("achievementsHardcore")) overrides.getBoolean("achievementsHardcore") else base.emuCore.achievements.hardcore,

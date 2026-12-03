@@ -26,6 +26,98 @@ import kotlin.math.roundToInt
  *  [com.armsx2.config.CpuSettings.iopThreadLag]; the others are the earlier choices. */
 internal val IOP_THREAD_LAG_CHOICES = listOf(4096, 6144, 12288, 24576, 4915200)
 
+internal const val GPU_EXPERIMENTAL = "gpuExperimental"
+private val performanceProfiles = listOf("optimal", "fast", "lowEnd", GPU_EXPERIMENTAL)
+
+private val experimentalIndex = performanceProfiles.indexOf(GPU_EXPERIMENTAL)
+
+internal fun selectPerformancePreset(candidates: List<Settings>, index: Int): Settings {
+    val candidate = candidates[index]
+    return candidate.copy(emuCore = candidate.emuCore.copy(performanceProfile = performanceProfiles[index]))
+}
+
+internal fun selectedPerformanceProfile(current: Settings, candidates: List<Settings>): Int {
+    val preferred = performanceProfiles.indexOf(current.emuCore.performanceProfile)
+    if (preferred >= 0 && candidates[preferred] == current) return preferred
+    return candidates.indexOf(current)
+}
+
+private fun experimentalGraphicsPreset(s: Settings) = s.copy(
+    output = s.output.copy(upscaleFloat = 1.0f),
+    graphics = s.graphics.copy(
+        texturePreloading = 1,
+        fxaa = false,
+        shaderChainEnabled = false,
+        maxAnisotropy = 0,
+    ),
+    emuCore = s.emuCore.copy(autoTune = true),
+)
+
+internal fun performancePresets(s: Settings, mtvu: Boolean): List<Settings> {
+    val safe = s.copy(
+        cpu = s.cpu.copy(
+            eeCycleRate = 0,
+            eeCycleSkip = 0,
+            mtvu = true,
+            vu1Instant = true,
+            vuFlagHack = true,
+            intcStat = true,
+            waitLoop = true,
+            fastCDVD = false,
+        ),
+        display = s.display.copy(
+            hwRov = false,
+        ),
+        graphics = s.graphics.copy(
+            // Restore the GPU-quality levers the Fast/Low-End presets lower, so
+            // Optimal is a COMPLETE reset to recommended defaults — not just the
+            // speedhacks (e.g. Texture Preloading back to Full, blending to Basic).
+            // Resolution is left as-is so upscalers aren't dropped to native.
+            accurateBlendingUnit = 1,
+            hwMipmap = true,
+            texturePreloading = 2,
+        ),
+    )
+    // Fast = speed-first: EE cycle skip + fast CDVD, plus render-side wins
+    // that are safe for most games (native resolution + Basic blending).
+    val fast = s.copy(
+        cpu = s.cpu.copy(
+            eeCycleRate = 0,
+            eeCycleSkip = 2,
+            mtvu = true,
+            vu1Instant = true,
+            vuFlagHack = true,
+            intcStat = true,
+            waitLoop = true,
+            fastCDVD = true,
+        ),
+        output = s.output.copy(
+            upscaleFloat = 1.0f,
+        ),
+        graphics = s.graphics.copy(
+            accurateBlendingUnit = 1,
+        ),
+    )
+    // Low-End = every cheap GPU/CPU lever, MTVU gated on core count. Built
+    // from the shared Settings.lowEndPreset so it matches the setup wizard.
+    val lowEnd = Settings.lowEndPreset(
+        s.copy(
+            cpu = s.cpu.copy(
+                eeCycleRate = 0,
+                mtvu = true,
+                vu1Instant = true,
+                vuFlagHack = true,
+                intcStat = true,
+                waitLoop = true,
+                fastCDVD = true,
+            ),
+        ),
+        mtvu = mtvu,
+    )
+    val experimentalGraphics = experimentalGraphicsPreset(s)
+    return listOf(safe, fast, lowEnd, experimentalGraphics)
+}
+
 /**
  * Performance section of the in-game settings overlay.
  *
@@ -84,77 +176,8 @@ fun PerformanceTab(state: MutableState<Settings>) {
         // Speedhack profile presets. Equality against s.copy(...) means the
         // segment auto-reflects "Custom" once the user tweaks any speedhack below.
         run {
-            val safe = s.copy(
-                cpu = s.cpu.copy(
-                    eeCycleRate = 0,
-                    eeCycleSkip = 0,
-                    mtvu = true,
-                    vu1Instant = true,
-                    vuFlagHack = true,
-                    intcStat = true,
-                    waitLoop = true,
-                    fastCDVD = false,
-                ),
-                display = s.display.copy(
-                    hwRov = false,
-                ),
-                graphics = s.graphics.copy(
-                    // Restore the GPU-quality levers the Fast/Low-End presets lower, so
-                    // Optimal is a COMPLETE reset to recommended defaults — not just the
-                    // speedhacks (e.g. Texture Preloading back to Full, blending to Basic).
-                    // Resolution is left as-is so upscalers aren't dropped to native.
-                    accurateBlendingUnit = 1,
-                    hwMipmap = true,
-                    texturePreloading = 2,
-                ),
-            )
-            // Fast = speed-first: EE cycle skip + fast CDVD, plus render-side wins
-            // that are safe for most games (native resolution + Basic blending).
-            val fast = s.copy(
-                cpu = s.cpu.copy(
-                    eeCycleRate = 0,
-                    eeCycleSkip = 2,
-                    mtvu = true,
-                    vu1Instant = true,
-                    vuFlagHack = true,
-                    intcStat = true,
-                    waitLoop = true,
-                    fastCDVD = true,
-                ),
-                output = s.output.copy(
-                    upscaleFloat = 1.0f,
-                ),
-                graphics = s.graphics.copy(
-                    accurateBlendingUnit = 1,
-                ),
-            )
-            // Low-End = every cheap GPU/CPU lever, MTVU gated on core count. Built
-            // from the shared Settings.lowEndPreset so it matches the setup wizard.
-            val lowEnd = Settings.lowEndPreset(
-                s.copy(
-                    cpu = s.cpu.copy(
-                        eeCycleRate = 0,
-                        mtvu = true,
-                        vu1Instant = true,
-                        vuFlagHack = true,
-                        intcStat = true,
-                        waitLoop = true,
-                        fastCDVD = true,
-                    ),
-                ),
-                mtvu = com.armsx2.DeviceTier.mtvuDefault(),
-            )
-            val experimentalGraphics = s.copy(
-                output = s.output.copy(upscaleFloat = 1.0f),
-                graphics = s.graphics.copy(
-                    texturePreloading = 1,
-                    fxaa = false,
-                    shaderChainEnabled = false,
-                    maxAnisotropy = 0,
-                ),
-                emuCore = s.emuCore.copy(autoTune = true),
-            )
-            val presets = listOf(safe, fast, lowEnd, experimentalGraphics)
+            val presets = performancePresets(s, com.armsx2.DeviceTier.mtvuDefault())
+            val selected = selectedPerformanceProfile(s, presets)
             SegmentedRow(
                 label = str("perf.speedhackProfile.label"),
                 options = listOf(
@@ -163,10 +186,13 @@ fun PerformanceTab(state: MutableState<Settings>) {
                     str("perf.speedhackProfile.lowEnd"),
                     str("perf.speedhackProfile.experimentalGraphics"),
                 ),
-                selectedIndex = presets.indexOf(s),
-                onChange = { index -> apply(presets[index]) },
+                selectedIndex = selected,
+                onChange = { index ->
+                    val candidate = selectPerformancePreset(presets, index)
+                    InGameOverlay.saveSettings(candidate, presetRequestsAutoTune = index == experimentalIndex)
+                },
             )
-            if (s == experimentalGraphics) {
+            if (selected == experimentalIndex) {
                 val driver = produceState<GpuInfo.GlStrings?>(null) {
                     value = withContext(Dispatchers.IO) { GpuInfo.glStrings() }
                 }.value
