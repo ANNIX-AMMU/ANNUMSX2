@@ -20,7 +20,7 @@ jobs:
   desktop-policy:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev g++ pkg-config
       - name: Compile and run desktop policy fixtures
         run: |
@@ -30,7 +30,7 @@ jobs:
   ios-policy:
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compile and run iOS policy fixtures
         run: |
           set -euo pipefail
