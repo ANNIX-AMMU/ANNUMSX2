@@ -39,7 +39,7 @@ jobs:
       version_code: ${{ steps.check.outputs.version_code }}
       notes: ${{ steps.notes.outputs.body }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0     # needed for the 24h commit count below
           fetch-tags: true   # previous-nightly tag for the changelog, and the version fallback
@@ -236,18 +236,18 @@ jobs:
       run:
         working-directory: platforms/android
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           # The action's default is "tools platform-tools"; Google removed the
           # legacy "tools" package, so installing it fails the whole job.
@@ -309,7 +309,7 @@ jobs:
           bash tools/ci-nightly.sh
 
       - name: Upload APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: armsx2-android-arm64
           # ONLY the signed APK, so the publish job attaches exactly one APK to the release.
@@ -324,7 +324,7 @@ jobs:
     continue-on-error: true
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Select Xcode
         run: sudo xcode-select -switch /Applications/Xcode.app
 
@@ -348,7 +348,7 @@ jobs:
 
       - name: Restore the prebuilt core
         id: core-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: platforms/ios/build/core-device
           key: ${{ steps.core-key.outputs.key }}
@@ -364,7 +364,7 @@ jobs:
 
       - name: Save the prebuilt core
         if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: platforms/ios/build/core-device
           key: ${{ steps.core-key.outputs.key }}
@@ -394,7 +394,7 @@ jobs:
           platforms/ios/build/device/Release-iphoneos/ARMSX2iOS.app/ARMSX2iOS
 
       - name: Upload IPA
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: armsx2-ios-arm64
           path: platforms/ios/build/device/ARMSX2-iOS-unsigned.ipa
@@ -421,7 +421,7 @@ jobs:
       HOOK: ${{ secrets.DISCORD_BUILD_WEBHOOK }}
     steps:
       - name: Download all build artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dl
 
@@ -473,7 +473,7 @@ jobs:
           echo "Release assets:"; ls -la out
 
       - name: Publish GitHub pre-release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: nightly-${{ needs.gate.outputs.date }}
           name: "ANNUMSX2 nightly ${{ needs.gate.outputs.date }} (${{ needs.gate.outputs.sha }})"
