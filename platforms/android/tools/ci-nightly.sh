@@ -57,6 +57,11 @@ for t in "$ZIPALIGN" "$APKSIGNER" "$AAPT"; do
 	[[ -x "$t" ]] || { echo "FATAL: missing build-tool $t" >&2; exit 1; }
 done
 
+if ! "$APKSIGNER" lineage --in "$ROTATION_LINEAGE" --print-certs >/dev/null 2>&1; then
+	echo "FATAL: NIGHTLY_LINEAGE_B64 does not contain a readable signing lineage." >&2
+	exit 1
+fi
+
 # --- PGO: optimize when the profile exists, else fall back so CI never fails ---
 if [[ -f "$PROF" ]]; then
 	PGO_ARGS=(-Parmsx2.pgo=optimize -Parmsx2.pgoProfile="$PROF")
@@ -99,14 +104,19 @@ zip -qd "$UNS" "META-INF/*" >/dev/null 2>&1 || true
 # Sign with the existing nightly lineage so installed nightlies can update in place.
 rm -f "$OUT"
 echo "Signing with the release rotation lineage (debug<=API32 -> release>=API33)."
-"$APKSIGNER" sign \
+export ROTATION_DEBUG_PASS="${ROTATION_DEBUG_PASS:-android}"
+export ROTATION_RELEASE_KEY_PASS="${ROTATION_RELEASE_KEY_PASS:-$ROTATION_RELEASE_KS_PASS}"
+if ! "$APKSIGNER" sign \
 	--ks "$ROTATION_DEBUG_KS" --ks-key-alias "${ROTATION_DEBUG_ALIAS:-androiddebugkey}" \
-	--ks-pass "pass:${ROTATION_DEBUG_PASS:-android}" --key-pass "pass:${ROTATION_DEBUG_PASS:-android}" \
+	--ks-pass env:ROTATION_DEBUG_PASS --key-pass env:ROTATION_DEBUG_PASS \
 	--next-signer \
 	--ks "$ROTATION_RELEASE_KS" --ks-key-alias "$ROTATION_RELEASE_KEY_ALIAS" \
-	--ks-pass "pass:$ROTATION_RELEASE_KS_PASS" --key-pass "pass:${ROTATION_RELEASE_KEY_PASS:-$ROTATION_RELEASE_KS_PASS}" \
+	--ks-pass env:ROTATION_RELEASE_KS_PASS --key-pass env:ROTATION_RELEASE_KEY_PASS \
 	--lineage "$ROTATION_LINEAGE" \
-	--in "$ALN" --out "$OUT"
+	--in "$ALN" --out "$OUT" >/dev/null 2>&1; then
+	echo "FATAL: Nightly APK signing failed. Check that the existing signers match the lineage." >&2
+	exit 1
+fi
 
 echo; echo "================= VERIFY ================="
 echo "-- core present --"

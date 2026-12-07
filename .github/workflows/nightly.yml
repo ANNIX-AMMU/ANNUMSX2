@@ -121,7 +121,7 @@ jobs:
             | sed 's/^/- /' \
             | head -100 > changes.txt || true
           {
-            echo "Automated nightly build for community testing (unsigned)."
+            echo "Automated nightly build for community testing. The attached files show which platforms are available."
             echo
             # Single-quoted: the backticks are Markdown code, not command substitution.
             # Angle brackets would be eaten by GitHub's HTML sanitizer, so spell the
@@ -129,18 +129,11 @@ jobs:
             echo 'Every download is named `ANNUMSX2-nightly-DATE-COMMIT-PLATFORM`, so builds'
             echo 'from different nights stay distinguishable after you have downloaded them.'
             echo
-            echo "- macOS arm64: macOS-arm64.tar.xz"
-            echo "- Linux arm64: Linux-arm64.AppImage, for 4K, 16K and 64K page kernels alike"
-            echo "- Windows arm64: Windows-arm64.zip"
-            echo "- RetroArch on Linux arm64: Linux-arm64-libretro-core.tar.zst"
-            echo "- Bare-display kmsdrm handhelds: Linux-arm64-SDL-handheld.tar.zst (Rocknix and Batocera run compositors, so use the Qt AppImage there instead)"
-            echo "- Android: Android-arm64.apk (installs as ARMSX2 Nightly, alongside the stable app)"
-            echo "- iOS: iOS-arm64.ipa, unsigned, sideload it (installs as ARMSX2 Nightly, alongside the stable app)"
-            echo
             # Temporary while old com.armsx2 nightlies are still installed. The old updater shows
             # this body, so it is how those users learn there is no in-place route back to stable.
             echo 'Coming from an old nightly? Nightlies are now a separate app, ARMSX2 Nightly, next to stable.'
             echo
+            echo '- iOS builds are unsigned and require sideloading.'
             echo '- Android: stable cannot install over an old nightly. Back up your saves and memory cards, uninstall the old nightly, then install the stable APK.'
             echo '- iOS: your old nightly is the ARMSX2 iOS app and still has your saves. Copy them into ARMSX2 Nightly with the Files app.'
             echo
@@ -297,16 +290,7 @@ jobs:
           ROTATION_RELEASE_KS_PASS: ${{ secrets.NIGHTLY_RELEASE_KS_PASS }}
           ROTATION_RELEASE_KEY_ALIAS: ${{ secrets.NIGHTLY_RELEASE_KEY_ALIAS }}
           ROTATION_RELEASE_KEY_PASS: ${{ secrets.NIGHTLY_RELEASE_KEY_PASS }}
-        run: |
-          if [ -n "$ROTATION_DEBUG_KS_B64" ] && [ -n "$ROTATION_RELEASE_KS_B64" ] && [ -n "$ROTATION_LINEAGE_B64" ]; then
-            printf '%s' "$ROTATION_DEBUG_KS_B64"   | base64 -d > "$RUNNER_TEMP/debug.jks"
-            printf '%s' "$ROTATION_RELEASE_KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            printf '%s' "$ROTATION_LINEAGE_B64"    | base64 -d > "$RUNNER_TEMP/lineage.bin"
-            export ROTATION_DEBUG_KS="$RUNNER_TEMP/debug.jks"
-            export ROTATION_RELEASE_KS="$RUNNER_TEMP/release.jks"
-            export ROTATION_LINEAGE="$RUNNER_TEMP/lineage.bin"
-          fi
-          bash tools/ci-nightly.sh
+        run: bash tools/with-nightly-signing.sh bash tools/ci-nightly.sh
 
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -420,6 +404,9 @@ jobs:
     env:
       HOOK: ${{ secrets.DISCORD_BUILD_WEBHOOK }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Download all build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -435,65 +422,36 @@ jobs:
       # file extension. Renaming HERE keeps the per-workflow CI artifact names
       # untouched for the Actions tab and for build-all.yml.
       - name: Collect release assets
+        run: bash .github/workflows/scripts/nightly/collect-assets.sh "$DATE" "$SHA"
         env:
           DATE: ${{ needs.gate.outputs.date }}
           SHA: ${{ needs.gate.outputs.sha }}
+
+      - name: Upload assets to draft and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DATE: ${{ needs.gate.outputs.date }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          NOTES: ${{ needs.gate.outputs.notes }}
+          MACOS_RESULT: ${{ needs.pc-macos-arm64.result }}
         run: |
-          mkdir -p out dl
-          STEM="ANNUMSX2-nightly-${DATE}-${SHA}"
-
-          # grab <artifact-dir glob> <filename glob> <platform suffix>
-          grab() {
-            local src
-            src=$(find dl -type f -path "$1" -name "$2" | head -1) || true
-            if [ -z "$src" ]; then
-              echo "  MISSING  ${STEM}-$3   (no $2 under $1)"
-              return 0
-            fi
-            cp "$src" "out/${STEM}-$3"
-            echo "  ok       ${STEM}-$3   <-  $src"
-          }
-
-          grab 'dl/*-macos-*/*'  '*.tar.xz'   'macOS-arm64.tar.xz'
-          grab 'dl/*-linux-arm64-appimage-*/*' '*.AppImage' 'Linux-arm64.AppImage'
-          grab 'dl/*-libretro-*/*' '*.tar.zst' 'Linux-arm64-libretro-core.tar.zst'
-          grab 'dl/*-sdl-*/*'    '*.tar.zst'  'Linux-arm64-SDL-handheld.tar.zst'
-          grab 'dl/*-android-*/*' '*.apk'     'Android-arm64.apk'
-          grab 'dl/*-ios-*/*'    '*.ipa'      'iOS-arm64.ipa'
-
-          # Windows ships a bin/ tree rather than a single file, so zip the artifact.
-          wdir=$(find dl -mindepth 1 -maxdepth 1 -type d -name '*windows*' | head -1) || true
-          if [ -n "$wdir" ]; then
-            (cd "$wdir" && zip -qr "$GITHUB_WORKSPACE/out/${STEM}-Windows-arm64.zip" .)
-            echo "  ok       ${STEM}-Windows-arm64.zip   <-  $wdir"
-          else
-            echo "  MISSING  ${STEM}-Windows-arm64.zip"
+          if [[ "$MACOS_RESULT" == success ]]; then
+            test -s "out/ANNUMSX2-nightly-${DATE}-${SHA}-macOS-arm64.tar.xz"
           fi
-
-          echo "Release assets:"; ls -la out
-
-      - name: Publish GitHub pre-release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
-        with:
-          tag_name: nightly-${{ needs.gate.outputs.date }}
-          name: "ANNUMSX2 nightly ${{ needs.gate.outputs.date }} (${{ needs.gate.outputs.sha }})"
-          prerelease: true
-          target_commitish: ${{ github.sha }}
-          fail_on_unmatched_files: false
-          # Eden-style release notes (static intro + per-commit changelog + Full
-          # Changelog link) assembled by the gate job, which has git history.
-          body: ${{ needs.gate.outputs.notes }}
-          files: out/*
+          printf '%s\n' "$NOTES" > release-notes.md
+          bash .github/workflows/scripts/nightly/publish-release.sh \
+            "nightly-$DATE" "$GITHUB_SHA" "ANNUMSX2 nightly $DATE ($SHA)" release-notes.md out/*
 
       - name: Discord announce
         if: ${{ env.HOOK != '' }}
         env:
           REL_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/nightly-${{ needs.gate.outputs.date }}
-          NOTES: ${{ needs.gate.outputs.notes }}
         run: |
+          NOTES=$(cat release-notes.md)
           # Put the changelog in the embed. Discord caps embed descriptions at 4096
           # chars, so trim with headroom and point at the release page if it overflows.
-          BODY=$(printf '%s' "$NOTES" | head -c 3800)
+          BODY=$(head -c 3800 <<< "$NOTES")
           if [ "${#NOTES}" -gt 3800 ]; then BODY=$(printf '%s\n\n(full changelog on the release page)' "$BODY"); fi
           jq -n --arg url "$REL_URL" --arg d "ANNUMSX2 nightly ${{ needs.gate.outputs.date }}" --arg body "$BODY" \
             '{username:"ANNUMSX2 CI", embeds:[{title:("🌙 " + $d + " published"), url:$url, color:5763719, description:$body}]}' \
@@ -511,7 +469,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           # startswith('nightly-') scopes this to nightlies -> stable vX.Y.Z is safe.
-          gh release list --limit 100 --json tagName,createdAt \
+          gh release list --exclude-drafts --limit 100 --json tagName,createdAt \
             | jq -r '[.[] | select(.tagName | startswith("nightly-"))]
                      | sort_by(.createdAt) | reverse | .[7:] | .[].tagName' \
             | while read -r tag; do
