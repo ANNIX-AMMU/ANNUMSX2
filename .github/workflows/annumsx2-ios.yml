@@ -56,7 +56,7 @@ jobs:
           (cd "$S" && zip -qry "$GITHUB_WORKSPACE/$IPA_NAME" Payload)
           unzip -t "$IPA_NAME"
           shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ANNUMSX2-iOS-${{ github.sha }}
           path: |
@@ -76,7 +76,7 @@ jobs:
       group: ios-release-${{ github.ref }}
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ANNUMSX2-iOS-${{ github.sha }}
           path: dist
