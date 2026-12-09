@@ -10,10 +10,6 @@
 # Windows-on-arm64 builds natively on a Windows 11 arm64 runner (see
 # windows_build_qt.yml): a single arm64 deps stage, then the arm64 GUI.
 #
-# NOTE: The Android and iOS jobs build against the freshly-collapsed single core
-# and have not yet had a green run; they are the mechanism that will surface the
-# remaining reconciliation work. Keep them non-blocking until they first pass.
-#
 # INVARIANT (do not weaken): the PC arm64 jobs (pc-macos-arm64 / pc-linux-arm64 /
 # pc-windows-arm64) are BLOCKING and must stay so. They are the guardrail that a
 # mobile-motivated change has not silently altered the shared canonical core.
@@ -49,7 +45,7 @@ jobs:
     uses: ./.github/workflows/macos_build.yml
     with:
       jobName: "macOS arm64"
-      artifactPrefixName: "armsx2-macos-arm64"
+      artifactPrefixName: "annumsx2-macos-arm64"
       sign_and_notarize: true
       require_notarization: false
     secrets: inherit
@@ -60,7 +56,7 @@ jobs:
     uses: ./.github/workflows/linux_build_qt.yml
     with:
       jobName: "Linux arm64"
-      artifactPrefixName: "armsx2-linux-arm64-appimage"
+      artifactPrefixName: "annumsx2-linux-arm64-appimage"
       compiler: clang
       cmakeflags: ""
       buildAppImage: true
@@ -77,7 +73,7 @@ jobs:
     uses: ./.github/workflows/linux_build_libretro.yml
     with:
       jobName: "libretro Core Build (arm64)"
-      artifactPrefixName: "armsx2-linux-arm64-libretro"
+      artifactPrefixName: "annumsx2-linux-arm64-libretro"
       fetchTags: true
     secrets: inherit
 
@@ -87,7 +83,7 @@ jobs:
     uses: ./.github/workflows/linux_build_sdl.yml
     with:
       jobName: "SDL Handheld Build (arm64)"
-      artifactPrefixName: "armsx2-linux-arm64-sdl"
+      artifactPrefixName: "annumsx2-linux-arm64-sdl"
       fetchTags: true
     secrets: inherit
 
@@ -97,7 +93,7 @@ jobs:
     uses: ./.github/workflows/windows_build_qt.yml
     with:
       jobName: "Windows arm64"
-      artifactPrefixName: "armsx2-windows-arm64"
+      artifactPrefixName: "annumsx2-windows-arm64"
 
   # ---- Windows Intel/AMD x64 ---------------------------------------------
   pc-windows-x64:
@@ -108,24 +104,22 @@ jobs:
   android:
     name: Android APK
     runs-on: ubuntu-24.04
-    # Non-blocking until the collapsed-core Android build first goes green.
-    continue-on-error: true
     defaults:
       run:
         working-directory: platforms/android
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           # The action's default is "tools platform-tools"; Google removed the
           # legacy "tools" package, so installing it fails the whole job.
@@ -149,17 +143,21 @@ jobs:
         run: rustup target add aarch64-linux-android
 
       - name: Build ANNUMSX2 Android APKs
-        run: ./gradlew :app:assembleGithubRelease :app:assemblePlayRelease --stacktrace
+        run: >-
+          ./gradlew :app:assembleGithubRelease :app:assemblePlayRelease
+          -Parmsx2.pgo=optimize
+          "-Parmsx2.pgoProfile=$PWD/pgo/armsx2.profdata"
+          --stacktrace
 
       - name: Upload ANNUMSX2 APK with live updater
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ANNUMSX2-Android-arm64-Live-Updater
           path: platforms/android/app/build/outputs/apk/github/release/*.apk
           if-no-files-found: error
 
       - name: Upload Play flavor APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ANNUMSX2-Android-arm64-Play
           path: platforms/android/app/build/outputs/apk/play/release/*.apk
@@ -170,7 +168,7 @@ jobs:
     name: iOS (arm64, unsigned device IPA)
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
@@ -197,7 +195,7 @@ jobs:
 
       - name: Restore the prebuilt core
         id: core-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: platforms/ios/build/core-device
           key: ${{ steps.core-key.outputs.key }}
@@ -213,7 +211,7 @@ jobs:
 
       - name: Save the prebuilt core
         if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: platforms/ios/build/core-device
           key: ${{ steps.core-key.outputs.key }}
@@ -284,7 +282,7 @@ jobs:
             "$APP_PATH/ARMSX2iOS"
 
       - name: Upload .ipa
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ env.IPA_NAME }}
           path: ${{ github.workspace }}/${{ env.IPA_NAME }}
@@ -312,5 +310,5 @@ jobs:
           jq -n \
             --arg url "$RUN_URL" \
             --arg desc "Commit \`${{ github.sha }}\` by ${{ github.actor }} failed a required build." \
-            '{username:"ARMSX2 CI", embeds:[{title:"❌ master build broke", url:$url, color:15158332, description:$desc}]}' \
+            '{username:"ANNUMSX2 CI", embeds:[{title:"❌ master build broke", url:$url, color:15158332, description:$desc}]}' \
           | curl -fsSL -H 'Content-Type: application/json' -d @- "$HOOK"
