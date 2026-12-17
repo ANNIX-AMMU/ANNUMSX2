@@ -176,8 +176,10 @@ fun PerformanceTab(state: MutableState<Settings>) {
         // Speedhack profile presets. Equality against s.copy(...) means the
         // segment auto-reflects "Custom" once the user tweaks any speedhack below.
         run {
-            val presets = performancePresets(s, com.armsx2.DeviceTier.mtvuDefault())
-            val selected = selectedPerformanceProfile(s, presets)
+            // Reuse the derived snapshots while scrolling or refreshing driver details.
+            val mtvuDefault = remember { com.armsx2.DeviceTier.mtvuDefault() }
+            val presets = remember(s, mtvuDefault) { performancePresets(s, mtvuDefault) }
+            val selected = remember(s, presets) { selectedPerformanceProfile(s, presets) }
             SegmentedRow(
                 label = str("perf.speedhackProfile.label"),
                 options = listOf(
@@ -198,8 +200,10 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 }.value
                 HelpText(str("perf.speedhackProfile.experimentalGraphicsHelp"))
                 driver?.let {
-                    val identity = listOfNotNull(it.renderer, it.version)
-                        .filter(String::isNotBlank).joinToString(" · ")
+                    val identity = remember(it) {
+                        listOfNotNull(it.renderer, it.version)
+                            .filter(String::isNotBlank).joinToString(" · ")
+                    }
                     HelpText(
                         str("perf.speedhackProfile.systemDriver").replace(
                             "%s",

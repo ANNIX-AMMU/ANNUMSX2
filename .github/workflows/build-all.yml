@@ -142,6 +142,16 @@ jobs:
       - name: Install Rust Android target
         run: rustup target add aarch64-linux-android
 
+      - name: Require bundled Android optimization profile
+        run: |
+          test -s pgo/armsx2.profdata || {
+            echo '::error::Bundled Android PGO profile is missing or empty'
+            exit 1
+          }
+
+      - name: Test Android performance presets
+        run: ./gradlew :app:testGithubDebugUnitTest --tests 'com.armsx2.ui.settings.PerformancePresetTest' --stacktrace
+
       - name: Build ANNUMSX2 Android APKs
         run: >-
           ./gradlew :app:assembleGithubRelease :app:assemblePlayRelease
