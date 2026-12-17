@@ -62,6 +62,15 @@ object AutoTuneStore {
         Lever(DISPLAY_SCALE_SECTION, DISPLAY_SCALE_KEY, "hwScaler", Kind.INT),
     )
 
+    internal fun forSave(
+        scope: SettingsScope,
+        previous: Settings,
+        updated: Settings,
+        presetRequestsAutoTune: Boolean,
+    ): Settings = if (scope == SettingsScope.Game && !presetRequestsAutoTune) {
+        withAutoTuneOffForManualChange(previous, updated)
+    } else updated
+
     /**
      * For a hand edit of a game's settings from [previous] to [updated]. If it moved a setting auto-tune writes
      * (a [levers] field), auto-tune would keep adjusting what the player just chose, so the result is [updated]
