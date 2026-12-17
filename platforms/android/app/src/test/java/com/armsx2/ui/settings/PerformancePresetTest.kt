@@ -13,7 +13,10 @@ class PerformancePresetTest {
     }
 
     private fun checkScope(scope: SettingsScope, initiallyEnabled: Boolean) {
-        val before = base.copy(emuCore = base.emuCore.copy(autoTune = initiallyEnabled))
+        val before = base.copy(
+            emuCore = base.emuCore.copy(autoTune = initiallyEnabled),
+            hwFixes = base.hwFixes.copy(maxAnisotropy = 8),
+        )
         val preset = selectPerformancePreset(performancePresets(before, mtvu = true), 3)
         val saved = AutoTuneStore.forSave(scope, before, preset, presetRequestsAutoTune = true)
         val loaded = when (scope) {
@@ -21,6 +24,7 @@ class PerformancePresetTest {
             SettingsScope.Game -> Settings.merge(before, Settings.diff(before, saved))
         }
         assertTrue(loaded.emuCore.autoTune)
+        assertEquals(before.hwFixes.copy(maxAnisotropy = 0), loaded.hwFixes)
         assertEquals(before.output.copy(upscaleFloat = 1f), loaded.output)
         assertEquals(3, selectedPerformanceProfile(loaded, performancePresets(loaded, true)))
 

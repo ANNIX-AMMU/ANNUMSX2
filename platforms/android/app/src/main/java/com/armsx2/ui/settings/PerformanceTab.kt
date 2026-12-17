@@ -48,8 +48,8 @@ private fun experimentalGraphicsPreset(s: Settings) = s.copy(
         texturePreloading = 1,
         fxaa = false,
         shaderChainEnabled = false,
-        maxAnisotropy = 0,
     ),
+    hwFixes = s.hwFixes.copy(maxAnisotropy = 0),
     emuCore = s.emuCore.copy(autoTune = true),
 )
 
