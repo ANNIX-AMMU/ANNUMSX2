@@ -77,15 +77,26 @@ jobs:
       # nothing about the APK itself shows that. Compare against the last stable release.
       - name: Check the versionCode goes up
         run: |
-          LATEST="$(gh release list -R "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts -L 100 \
-            --json tagName --jq '[.[] | .tagName | select(test("^[0-9]+[.][0-9]+"))] | .[0]')"
-          if [ -z "$LATEST" ]; then
-            echo "No previous stable release; skipping."
+          # The fork also has numeric releases containing only a ZIP or desktop assets.
+          # Compare against the newest stable release that actually published a sideload APK.
+          MATCH="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            [.[] | select(.draft == false and .prerelease == false)
+             | select(.tag_name | test("^v?[0-9]+([.][0-9]+)+$"))
+             | .tag_name as $tag
+             | .assets[] | select(.name | endswith(".apk"))
+             | [$tag, .name]] | sort_by(.[0] | sub("^v"; "") | split(".") | map(tonumber))
+             | group_by(.[0] | sub("^v"; "") | split(".") | map(tonumber)) | last // []
+             | sort_by(.[1] | endswith("-sdk26.apk")) | last // []
+             | @tsv')"
+          if [ -z "$MATCH" ]; then
+            echo "No previous stable release with a direct APK."
             exit 0
           fi
-          gh release download "$LATEST" -R "$GITHUB_REPOSITORY" -p '*-sdk26.apk' -O last.apk
+          IFS=$'\t' read -r LATEST APK_NAME <<< "$MATCH"
+          gh release download "$LATEST" -R "$GITHUB_REPOSITORY" -p "$APK_NAME" -O last.apk
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
           LAST_VC="$("$AAPT" dump badging last.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
+          [[ "$LAST_VC" =~ ^[0-9]+$ ]] || { echo "::error::Could not read versionCode from $APK_NAME"; exit 1; }
           echo "$LATEST has versionCode $LAST_VC"
           [ "$VC" -gt "$LAST_VC" ] || { echo "::error::version_code $VC must be higher than $LATEST's $LAST_VC"; exit 1; }
 
@@ -129,18 +140,18 @@ jobs:
       run:
         working-directory: platforms/android
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           # The action's default is "tools platform-tools"; Google removed the
           # legacy "tools" package, so installing it fails the whole job.
@@ -220,7 +231,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/workflows/scripts/common/verify-ra-ua-agent.sh" "$RUNNER_TEMP/libemucore.so" armsx2
 
       - name: Upload APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: armsx2-android-${{ matrix.target }}
           path: ${{ runner.temp }}/apk/*.apk
@@ -258,7 +269,7 @@ jobs:
       ANDROID: ${{ inputs.android }}
     steps:
       - name: Download all build artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dl
 

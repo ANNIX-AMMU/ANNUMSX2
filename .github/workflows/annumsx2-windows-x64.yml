@@ -27,7 +27,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Locate x64 toolchain
@@ -44,7 +44,7 @@ jobs:
           "CLANGCL=$clang" >> $env:GITHUB_ENV
       - name: Restore x64 dependencies
         id: deps
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: deps
           key: windows-2022-x64-deps-${{ hashFiles('.github/workflows/scripts/windows/build-dependencies.bat', '.github/workflows/scripts/windows/*.patch', '.github/workflows/scripts/common/*.patch') }}
@@ -100,7 +100,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Archive validation failed' }
           $hash = (Get-FileHash "dist/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content "dist/$zip.sha256" -Encoding ascii
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ANNUMSX2-Windows-x64-Live-Updates-${{ github.sha }}
           path: dist/*
