@@ -292,6 +292,17 @@ jobs:
           ROTATION_RELEASE_KEY_PASS: ${{ secrets.NIGHTLY_RELEASE_KEY_PASS }}
         run: bash tools/with-nightly-signing.sh bash tools/ci-nightly.sh
 
+      - name: Verify the nightly updater APK
+        env:
+          VC: ${{ needs.gate.outputs.version_code }}
+          VN: ${{ needs.gate.outputs.version_name }}
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/nightly/*.apk)
+          (( ${#apks[@]} == 1 )) || { echo "::error::expected exactly one nightly APK"; exit 1; }
+          bash "$GITHUB_WORKSPACE/.github/workflows/scripts/release/verify-update-apk.sh" \
+            "${apks[0]}" com.armsx2.nightly "$VC" "$VN" 26
+
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

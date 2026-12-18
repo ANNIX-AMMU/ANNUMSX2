@@ -149,8 +149,8 @@ jobs:
             exit 1
           }
 
-      - name: Test Android performance presets
-        run: ./gradlew :app:testGithubDebugUnitTest --tests 'com.armsx2.ui.settings.PerformancePresetTest' --stacktrace
+      - name: Test Android presets and release selection
+        run: ./gradlew :app:testGithubDebugUnitTest --tests 'com.armsx2.ui.settings.PerformancePresetTest' --tests 'com.armsx2.AppReleaseSourceTest' --stacktrace
 
       - name: Build ANNUMSX2 Android APKs
         run: >-

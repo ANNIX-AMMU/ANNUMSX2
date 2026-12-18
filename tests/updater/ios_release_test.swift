@@ -31,6 +31,14 @@ struct ReleasePolicyTests {
         let unknownDay = try find(feed("nightly"), nightly: true, day: 0); precondition(unknownDay == nil)
         let catalyst = try find(feed("v2.7.0", name: "ANNUMSX2-catalyst.zip"), catalyst: true); precondition(catalyst != nil)
         let iosOnCatalyst = try find(feed("ios-v2.7.0"), catalyst: true); precondition(iosOnCatalyst == nil)
-        print("PASS 20 iOS/Catalyst update policy assertions")
+        func combine(_ feeds: [Data]) throws -> Data {
+            let entries = try feeds.flatMap { try JSONSerialization.jsonObject(with: $0) as? [[String: Any]] ?? [] }
+            return try JSONSerialization.data(withJSONObject: entries)
+        }
+        let mixed = try combine([feed("ios-v2.7.0"), feed("ios-v3.0.0"), feed("ios-v2.9.0")])
+        let newest = try find(mixed); precondition(newest?.version == "ios-v3.0.0")
+        let nightlies = try combine([feed("nightly-20261130"), feed("nightly-20261202"), feed("nightly-20261201")])
+        let newestNightly = try find(nightlies, nightly: true); precondition(newestNightly?.version == "nightly-20261202")
+        print("PASS iOS/Catalyst update policy assertions")
     }
 }
