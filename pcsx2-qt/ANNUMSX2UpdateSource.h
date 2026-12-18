@@ -71,6 +71,8 @@ inline bool IsNewer(QString remote, QString local)
 inline std::optional<Offer> Find(const QJsonArray& releases, Platform platform, bool arm64,
     bool nightly, const QString& installedVersion, const QDate& buildDay)
 {
+    std::optional<Offer> newest;
+    QDate newestDay;
     for (const auto& value : releases)
     {
         const auto release = value.toObject();
@@ -81,10 +83,12 @@ inline std::optional<Offer> Find(const QJsonArray& releases, Platform platform, 
             tag.startsWith(QStringLiteral("annumsx2-nightly-"), Qt::CaseInsensitive);
         if (isNightly != nightly) continue;
         const QDateTime published = QDateTime::fromString(release.value(QStringLiteral("published_at")).toString(), Qt::ISODate);
+        if (!published.isValid()) continue;
+        QDate day;
         if (nightly)
         {
             const auto dateMatch = QRegularExpression(QStringLiteral("nightly-([0-9]{8})"), QRegularExpression::CaseInsensitiveOption).match(tag);
-            const QDate day = dateMatch.hasMatch() ? QDate::fromString(dateMatch.captured(1), QStringLiteral("yyyyMMdd")) : published.toUTC().date();
+            day = dateMatch.hasMatch() ? QDate::fromString(dateMatch.captured(1), QStringLiteral("yyyyMMdd")) : published.toUTC().date();
             if (!buildDay.isValid() || !day.isValid() || day <= buildDay) continue;
         }
         else if (!IsNewer(tag, installedVersion)) continue;
@@ -94,6 +98,9 @@ inline std::optional<Offer> Find(const QJsonArray& releases, Platform platform, 
         for (const auto& assetValue : release.value(QStringLiteral("assets")).toArray())
         {
             const auto asset = assetValue.toObject();
+            const QString state = asset.value(QStringLiteral("state")).toString();
+            const qint64 size = asset.value(QStringLiteral("size")).toInteger();
+            if ((!state.isEmpty() && state != QStringLiteral("uploaded")) || size <= 0) continue;
             const QString name = asset.value(QStringLiteral("name")).toString().toLower();
             const QString url = asset.value(QStringLiteral("browser_download_url")).toString();
             if (!IsOwnAsset(url) || name.contains(QStringLiteral("symbols")) || name.contains(QStringLiteral("libretro")) || name.contains(QStringLiteral("handheld"))) continue;
@@ -125,11 +132,21 @@ inline std::optional<Offer> Find(const QJsonArray& releases, Platform platform, 
             {
                 bestScore = score;
                 best = Offer{tag, release.value(QStringLiteral("body")).toString(), url, published,
-                    static_cast<qint64>(asset.value(QStringLiteral("size")).toDouble()), install};
+                    size, install};
             }
         }
-        if (best) return best;
+        if (!best) continue;
+        // GitHub orders releases by creation, which is not necessarily version or publish order.
+        const bool replace = !newest || (nightly
+            ? (day > newestDay || (day == newestDay && published > newest->published))
+            : (IsNewer(tag, newest->tag) ||
+                (!IsNewer(newest->tag, tag) && published > newest->published)));
+        if (replace)
+        {
+            newest = best;
+            newestDay = day;
+        }
     }
-    return std::nullopt;
+    return newest;
 }
 }

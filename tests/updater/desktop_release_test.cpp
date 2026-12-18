@@ -39,5 +39,17 @@ int main()
     assert(!find({Release("v3.0", "ANNUMSX2-Windows-arm64.zip", false, "https://github.com/ARMSX2/ARMSX2/releases/download/v/a.zip")}, Platform::Windows));
     assert(find({Release("Deb_release1", "linux-arm64.deb"), Release("v3.0", "ANNUMSX2-Windows-arm64.zip")}, Platform::Windows));
     assert(!find({}, Platform::Windows));
-    std::cout << "PASS 25 desktop update policy assertions\n";
+    constexpr auto name = "ANNUMSX2-Windows-arm64.zip";
+    assert(find({Release("v3.0", name), Release("v3.10", name), Release("v3.2", name)}, Platform::Windows)->tag == "v3.10");
+    assert(find({Release("v4.0", "ANNUMSX2-Windows-x64.zip"), Release("v3.0", name)}, Platform::Windows)->tag == "v3.0");
+    auto unpublished = Release("v4.0", name);
+    unpublished["published_at"] = QJsonValue::Null;
+    assert(find({unpublished, Release("v3.0", name)}, Platform::Windows)->tag == "v3.0");
+    auto incomplete = Release("v4.0", name);
+    auto asset = incomplete["assets"].toArray().first().toObject();
+    asset["state"] = "new";
+    incomplete["assets"] = QJsonArray{asset};
+    assert(find({incomplete, Release("v3.0", name)}, Platform::Windows)->tag == "v3.0");
+    assert(find({Release("nightly-20261130", name), Release("nightly-20261201", name)}, Platform::Windows, true, true)->tag == "nightly-20261201");
+    std::cout << "PASS desktop update policy assertions\n";
 }

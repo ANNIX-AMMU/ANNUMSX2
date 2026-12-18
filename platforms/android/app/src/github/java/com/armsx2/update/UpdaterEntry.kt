@@ -3,7 +3,6 @@ package com.armsx2.update
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +42,7 @@ import com.armsx2.ui.common.SettingSwitchRow
 import com.armsx2.ui.settings.controllerFocusable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -74,7 +74,7 @@ private sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val version: String, val notes: String, val apkUrl: String) : UpdateState
-    data class Downloading(val pct: Int) : UpdateState
+    data class Downloading(val pct: Int?) : UpdateState
     data class Error(val msg: String) : UpdateState
 }
 
@@ -114,12 +114,8 @@ fun UpdaterEntry() {
                     color = MaterialTheme.colorScheme.error,
                 )
                 is UpdateState.Downloading -> Column {
-                    Text("${str("update.downloading")} ${s.pct}%", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { s.pct / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Text(str("update.downloading"), style = MaterialTheme.typography.bodySmall)
+                    UpdateDownloadProgress(s.pct)
                 }
                 else -> {}
             }
@@ -128,9 +124,10 @@ fun UpdaterEntry() {
             // the button joins the nav registry ("update.check") — the whole updater section was
             // touch-only before.
             val runCheck: () -> Unit = {
-                scope.launch {
+                // The controller can still dispatch a queued confirm on a disabled button.
+                if (state !is UpdateState.Checking && state !is UpdateState.Downloading) {
                     state = UpdateState.Checking
-                    state = checkForUpdate(checkFailedPrefix)
+                    scope.launch { state = checkForUpdate(checkFailedPrefix) }
                 }
             }
             Button(
@@ -174,6 +171,8 @@ fun UpdaterEntry() {
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (state != avail) return@TextButton
+                    state = UpdateState.Downloading(null)
                     scope.launch {
                         try {
                             downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
@@ -233,11 +232,7 @@ fun AutoUpdateGate() {
                     is UpdateState.Available -> Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                         Text(cur.notes.ifBlank { str("update.notesUnavailable") }, style = MaterialTheme.typography.bodySmall)
                     }
-                    is UpdateState.Downloading -> Column {
-                        Text("${cur.pct}%", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(progress = { cur.pct / 100f }, modifier = Modifier.fillMaxWidth())
-                    }
+                    is UpdateState.Downloading -> UpdateDownloadProgress(cur.pct)
                     is UpdateState.Error -> Text(cur.msg, color = MaterialTheme.colorScheme.error)
                     else -> {}
                 }
@@ -245,6 +240,8 @@ fun AutoUpdateGate() {
             confirmButton = {
                 if (avail != null) {
                     TextButton(onClick = {
+                        if (state != avail) return@TextButton
+                        state = UpdateState.Downloading(null)
                         scope.launch {
                             try {
                                 downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
@@ -269,6 +266,19 @@ fun AutoUpdateGate() {
     }
 }
 
+@Composable
+private fun UpdateDownloadProgress(pct: Int?) {
+    Column(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(6.dp))
+        if (pct == null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+            Text("$pct%", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 private suspend fun checkForUpdate(checkFailedPrefix: String): UpdateState = withContext(Dispatchers.IO) {
     try {
         val offer = AppReleaseSource.findUpdate(
@@ -286,21 +296,6 @@ private suspend fun checkForUpdate(checkFailedPrefix: String): UpdateState = wit
         UpdateState.Error("$checkFailedPrefix: ${e.message}")
     }
 }
-
-// Release tier markers. A release carries four APKs and their names are the only thing
-// distinguishing them, so these are a contract with build-release-targets.sh:
-//   -sdk26   legacy — armv8-a + outline atomics. The build every device can run.
-//   -sdk30   a11    — armv8.2-a+fp16+dotprod.
-//   -sdk33   a13    — same codegen.
-//   -sdk35   a15    — same codegen, newest NDK.
-// Keyed off the minSdk suffix alone because those four strings are mutually exclusive.
-// The previous scheme keyed off "-v82" and "-v82-sdk35", where one marker was a substring
-// of the other and only a carefully ordered `when` kept Android 15 devices off the wrong
-// build — a hazard that grows with every tier added. Nothing here can overlap.
-private const val LEGACY_MARKER = "-sdk26"
-private const val A11_MARKER = "-sdk30"
-private const val A13_MARKER = "-sdk33"
-private const val A15_MARKER = "-sdk35"
 
 /**
  * Does this CPU implement the ARMv8.2 extensions the a11/a13/a15 builds are compiled against?
@@ -325,53 +320,11 @@ private fun supportsV82Build(): Boolean = runCatching {
     "asimdhp" in tokens && "asimddp" in tokens
 }.getOrDefault(false)
 
-/**
- * Download URL of the `.apk` asset this device should install, or null if the release has none.
- *
- * A release carries four APKs — one baseline and three ARMv8.2 tiers — so taking the first
- * asset GitHub happened to list would hand out an arbitrary one. Prefer the highest tier this
- * device satisfies on BOTH gates, and fall back down the list from there. If the only APKs
- * present are ones this device cannot run, offer nothing rather than an update that bricks
- * the install.
- *
- * An APK whose name carries no recognised marker counts as legacy. That is what makes older
- * releases — published before tiering, as a single `ARMSX2-<version>.apk` — still resolve.
- */
-private fun apkAssetForThisDevice(release: JSONObject): String? {
-    val assets = release.optJSONArray("assets") ?: return null
-    var legacy: String? = null
-    var a11: String? = null
-    var a13: String? = null
-    var a15: String? = null
-    for (i in 0 until assets.length()) {
-        val a = assets.getJSONObject(i)
-        val name = a.getString("name")
-        if (!name.endsWith(".apk", ignoreCase = true)) continue
-        val url = a.optString("browser_download_url")
-        if (!AppReleaseSource.isOwnAsset(url)) continue
-        when {
-            name.contains(A15_MARKER, ignoreCase = true) -> if (a15 == null) a15 = url
-            name.contains(A13_MARKER, ignoreCase = true) -> if (a13 == null) a13 = url
-            name.contains(A11_MARKER, ignoreCase = true) -> if (a11 == null) a11 = url
-            // -sdk26 and "no marker at all" are the same tier; see the KDoc above.
-            else -> if (legacy == null) legacy = url
-        }
-    }
+// CPU features are fixed for this process; don't reread /proc for each release.
+private val deviceSupportsV82 by lazy { supportsV82Build() }
 
-    // Walk DOWN from the best tier this device qualifies for, so a release that omits a tier
-    // degrades to the next one rather than offering nothing. Two independent gates: the CPU
-    // must have the instructions the v8.2 builds are compiled against, and the OS must be at
-    // least the build's minSdk — installing below it fails at the package manager with an
-    // error no user can act on, which is a worse outcome than staying on the current build.
-    val cpuOk = supportsV82Build()
-    val sdk = Build.VERSION.SDK_INT
-    return when {
-        cpuOk && sdk >= 35 -> a15 ?: a13 ?: a11 ?: legacy
-        cpuOk && sdk >= 33 -> a13 ?: a11 ?: legacy
-        cpuOk && sdk >= 30 -> a11 ?: legacy
-        else -> legacy
-    }
-}
+private fun apkAssetForThisDevice(release: JSONObject): String? =
+    AppReleaseSource.selectApk(release, Build.VERSION.SDK_INT, deviceSupportsV82)
 
 private fun httpGet(url: String): String {
     val conn = URL(url).openConnection() as HttpURLConnection
@@ -407,12 +360,13 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
                 out.outputStream().use { sink ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         sink.write(buf, 0, n)
                         read += n
                         if (total > 0) {
-                            val pct = ((read * 100) / total).toInt()
+                            val pct = ((read * 100) / total).coerceIn(0L, 100L).toInt()
                             if (pct != lastPct) {
                                 lastPct = pct
                                 withContext(Dispatchers.Main) { onProgress(pct) }
@@ -421,13 +375,15 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
                     }
                 }
             }
-            check(total <= 0 || read == total) { "APK download is incomplete" }
+            check(read > 0 && (total <= 0 || read == total)) { "APK download is incomplete" }
             val archive = checkNotNull(context.packageManager.getPackageArchiveInfo(out.path, 0)) {
                 "Downloaded file is not a valid APK"
             }
             check(archive.packageName == context.packageName) { "APK belongs to a different update channel" }
             val versionCode = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
-            check(versionCode >= BuildConfig.VERSION_CODE.toLong()) { "APK version code is older than the installed version" }
+            check(versionCode > BuildConfig.VERSION_CODE.toLong()) {
+                "APK version code is not newer than the installed version"
+            }
             out
         } catch (e: Exception) {
             out.delete()

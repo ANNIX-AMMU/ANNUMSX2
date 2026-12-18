@@ -59,7 +59,7 @@ jobs:
   # ---- prepare: validate inputs, tag the commit, open the draft ----------
   prepare:
     name: Validate, tag and draft
-    if: ${{ github.repository == 'ANNIX-AMMU/ANNUMSX2' }}
+    if: ${{ github.repository == 'ANNIX-AMMU/ANNUMSX2' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -71,21 +71,24 @@ jobs:
       - name: Check the version inputs
         run: |
           [[ "$VN" =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::version '$VN' is not like 2.8.5"; exit 1; }
-          [[ "$VC" =~ ^[0-9]+$ ]] || { echo "::error::version_code '$VC' is not a number"; exit 1; }
+          [[ "$VC" =~ ^[1-9][0-9]{0,9}$ ]] && (( VC <= 2100000000 )) ||
+            { echo "::error::version_code must be a positive integer no larger than 2100000000"; exit 1; }
 
       # A versionCode at or below the installed one makes Android refuse the update, and
       # nothing about the APK itself shows that. Compare against the last stable release.
-      - name: Check the versionCode goes up
+      - name: Check the version and versionCode go up
+        if: ${{ inputs.android }}
         run: |
           # The fork also has numeric releases containing only a ZIP or desktop assets.
           # Compare against the newest stable release that actually published a sideload APK.
-          MATCH="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
-            [.[] | select(.draft == false and .prerelease == false)
+          MATCH="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -rs '
+            def numeric: sub("^v"; "") | split(".") | map(tonumber) |
+              until(length == 0 or .[-1] != 0; .[:-1]);
+            [.[][] | select(.draft == false and .prerelease == false)
              | select(.tag_name | test("^v?[0-9]+([.][0-9]+)+$"))
              | .tag_name as $tag
-             | .assets[] | select(.name | endswith(".apk"))
-             | [$tag, .name]] | sort_by(.[0] | sub("^v"; "") | split(".") | map(tonumber))
-             | group_by(.[0] | sub("^v"; "") | split(".") | map(tonumber)) | last // []
+             | .assets[] | select(.state == "uploaded" and (.size // 0) > 0 and (.name | endswith(".apk")))
+             | [$tag, .name]] | group_by(.[0] | numeric) | last // []
              | sort_by(.[1] | endswith("-sdk26.apk")) | last // []
              | @tsv')"
           if [ -z "$MATCH" ]; then
@@ -93,6 +96,13 @@ jobs:
             exit 0
           fi
           IFS=$'\t' read -r LATEST APK_NAME <<< "$MATCH"
+          if ! jq -en --arg old "$LATEST" --arg new "$VN" '
+            def numeric: sub("^v"; "") | split(".") | map(tonumber) |
+              until(length == 0 or .[-1] != 0; .[:-1]);
+            ($new | numeric) > ($old | numeric)' > /dev/null; then
+            echo "::error::version $VN must be newer than $LATEST for the in-app updater"
+            exit 1
+          fi
           gh release download "$LATEST" -R "$GITHUB_REPOSITORY" -p "$APK_NAME" -O last.apk
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)"
           LAST_VC="$("$AAPT" dump badging last.apk | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)"
@@ -159,7 +169,9 @@ jobs:
 
       # Must match the NDK build-release-targets.sh pins for every tier.
       - name: Install NDK + CMake
-        run: yes | sdkmanager "ndk;29.0.14206865" "cmake;3.31.6" >/dev/null || true
+        run: |
+          set +o pipefail
+          yes | sdkmanager "ndk;29.0.14206865" "cmake;3.31.6" >/dev/null
 
       - name: Fetch shaderc third-party deps
         run: python3 app/src/main/cpp/3rdparty/shaderc/utils/git-sync-deps
@@ -218,6 +230,22 @@ jobs:
           mkdir -p "$OUTDIR"
           tools/build-release-targets.sh "${{ matrix.target }}"
 
+      - name: Verify the stable updater APK
+        env:
+          VC: ${{ inputs.version_code }}
+          VN: ${{ inputs.version }}
+          TIER: ${{ matrix.target }}
+        run: |
+          case "$TIER" in
+            legacy) min=26; arch=armv8.0 ;;
+            a11) min=30; arch=armv8.2 ;;
+            a13) min=33; arch=armv8.2 ;;
+            a15) min=35; arch=armv8.2 ;;
+            *) exit 1 ;;
+          esac
+          bash "$GITHUB_WORKSPACE/.github/workflows/scripts/release/verify-update-apk.sh" \
+            "$RUNNER_TEMP/apk/ARMSX2-${VN}-${TIER}-${arch}-sdk${min}.apk" com.armsx2 "$VC" "$VN" "$min"
+
       # The client doesn't report a refused agent, so check that the core carries the identity.
       - name: Verify the client identity reached the core
         env:
@@ -267,7 +295,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VN: ${{ inputs.version }}
       ANDROID: ${{ inputs.android }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Download all build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -280,11 +313,13 @@ jobs:
           mkdir -p out
           # grab <file glob> <output name>
           grab() {
-            local src
-            src=$(find dl -type f -name "$1" | head -1) || true
-            [ -n "$src" ] || { echo "::error::missing $2"; exit 1; }
-            cp "$src" "out/$2"
-            echo "  ok  $2  <-  $src"
+            local -a matches
+            find dl -type f -name "$1" -print0 > "$RUNNER_TEMP/release-matches"
+            mapfile -d '' -t matches < "$RUNNER_TEMP/release-matches"
+            (( ${#matches[@]} == 1 )) && [[ -s "${matches[0]}" ]] ||
+              { echo "::error::expected exactly one nonempty asset for $2"; exit 1; }
+            cp "${matches[0]}" "out/$2"
+            echo "  ok  $2  <-  ${matches[0]}"
           }
           if [ "$ANDROID" = "true" ]; then
             for apk in legacy-armv8.0-sdk26 a11-armv8.2-sdk30 a13-armv8.2-sdk33 a15-armv8.2-sdk35; do
@@ -294,28 +329,5 @@ jobs:
           grab '*-linux-arm64-appimage-*.AppImage' "ANNUMSX2-${VN}-Linux-arm64.AppImage"
           (cd out && sha256sum *)
 
-      # UPLOAD THE LEGACY APK FIRST. Updaters up to 2.6.6.6 take the release's first .apk
-      # whatever its name, and GitHub lists assets in upload order. Any other APK first
-      # hands pre-v8.2 devices a build that crashes on launch. A re-run clears the draft's
-      # assets first, so --clobber can't reorder them.
-      - name: Upload in order
-        run: |
-          if [ "$ANDROID" = "true" ]; then
-            gh release view "$VN" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
-              | while read -r name; do gh release delete-asset "$VN" "$name" -R "$GITHUB_REPOSITORY" -y; done
-            for f in \
-              "out/ANNUMSX2-${VN}-legacy-armv8.0-sdk26.apk" \
-              "out/ANNUMSX2-${VN}-a11-armv8.2-sdk30.apk" \
-              "out/ANNUMSX2-${VN}-a13-armv8.2-sdk33.apk" \
-              "out/ANNUMSX2-${VN}-a15-armv8.2-sdk35.apk" \
-              "out/ANNUMSX2-${VN}-Linux-arm64.AppImage"; do
-              gh release upload "$VN" "$f" -R "$GITHUB_REPOSITORY"
-            done
-          else
-            # Linux only: the APKs are uploaded by hand, so replace just the AppImages and
-            # leave every .apk asset, and the order they were uploaded in, alone.
-            for f in "out/ANNUMSX2-${VN}-Linux-arm64.AppImage"; do
-              gh release upload "$VN" "$f" -R "$GITHUB_REPOSITORY" --clobber
-            done
-          fi
-          echo "Draft ready: ${{ github.server_url }}/${{ github.repository }}/releases"
+      - name: Stage and verify release assets without publishing
+        run: bash .github/workflows/scripts/release/stage-assets.sh "$VN" "$GITHUB_SHA" "$ANDROID" out
