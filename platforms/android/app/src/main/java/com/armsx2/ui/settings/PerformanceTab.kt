@@ -180,7 +180,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
             val mtvuDefault = remember { com.armsx2.DeviceTier.mtvuDefault() }
             val presets = remember(s, mtvuDefault) { performancePresets(s, mtvuDefault) }
             val selected = remember(s, presets) { selectedPerformanceProfile(s, presets) }
-            SegmentedRow(
+            SegmentedGridRow(
                 label = str("perf.speedhackProfile.label"),
                 options = listOf(
                     str("perf.speedhackProfile.optimal"),
@@ -189,6 +189,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
                     str("perf.speedhackProfile.experimentalGraphics"),
                 ),
                 selectedIndex = selected,
+                columns = 2,
                 onChange = { index ->
                     val candidate = selectPerformancePreset(presets, index)
                     InGameOverlay.saveSettings(candidate, presetRequestsAutoTune = index == experimentalIndex)

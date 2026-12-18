@@ -3,7 +3,6 @@ package com.armsx2.update
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +42,7 @@ import com.armsx2.ui.common.SettingSwitchRow
 import com.armsx2.ui.settings.controllerFocusable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -74,7 +74,7 @@ private sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val version: String, val notes: String, val apkUrl: String) : UpdateState
-    data class Downloading(val pct: Int) : UpdateState
+    data class Downloading(val pct: Int?) : UpdateState
     data class Error(val msg: String) : UpdateState
 }
 
@@ -114,12 +114,8 @@ fun UpdaterEntry() {
                     color = MaterialTheme.colorScheme.error,
                 )
                 is UpdateState.Downloading -> Column {
-                    Text("${str("update.downloading")} ${s.pct}%", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { s.pct / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Text(str("update.downloading"), style = MaterialTheme.typography.bodySmall)
+                    UpdateDownloadProgress(s.pct)
                 }
                 else -> {}
             }
@@ -128,9 +124,10 @@ fun UpdaterEntry() {
             // the button joins the nav registry ("update.check") — the whole updater section was
             // touch-only before.
             val runCheck: () -> Unit = {
-                scope.launch {
+                // The controller can still dispatch a queued confirm on a disabled button.
+                if (state !is UpdateState.Checking && state !is UpdateState.Downloading) {
                     state = UpdateState.Checking
-                    state = checkForUpdate(checkFailedPrefix)
+                    scope.launch { state = checkForUpdate(checkFailedPrefix) }
                 }
             }
             Button(
@@ -174,6 +171,8 @@ fun UpdaterEntry() {
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (state != avail) return@TextButton
+                    state = UpdateState.Downloading(null)
                     scope.launch {
                         try {
                             downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
@@ -233,11 +232,7 @@ fun AutoUpdateGate() {
                     is UpdateState.Available -> Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                         Text(cur.notes.ifBlank { str("update.notesUnavailable") }, style = MaterialTheme.typography.bodySmall)
                     }
-                    is UpdateState.Downloading -> Column {
-                        Text("${cur.pct}%", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(progress = { cur.pct / 100f }, modifier = Modifier.fillMaxWidth())
-                    }
+                    is UpdateState.Downloading -> UpdateDownloadProgress(cur.pct)
                     is UpdateState.Error -> Text(cur.msg, color = MaterialTheme.colorScheme.error)
                     else -> {}
                 }
@@ -245,6 +240,8 @@ fun AutoUpdateGate() {
             confirmButton = {
                 if (avail != null) {
                     TextButton(onClick = {
+                        if (state != avail) return@TextButton
+                        state = UpdateState.Downloading(null)
                         scope.launch {
                             try {
                                 downloadAndInstall(context, avail) { pct -> state = UpdateState.Downloading(pct) }
@@ -266,6 +263,17 @@ fun AutoUpdateGate() {
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun UpdateDownloadProgress(pct: Int?) {
+    Spacer(Modifier.height(6.dp))
+    if (pct == null) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    } else {
+        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+        Text("$pct%", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -325,6 +333,9 @@ private fun supportsV82Build(): Boolean = runCatching {
     "asimdhp" in tokens && "asimddp" in tokens
 }.getOrDefault(false)
 
+// CPU features are fixed for this process; don't reread /proc for each release.
+private val deviceSupportsV82 by lazy { supportsV82Build() }
+
 /**
  * Download URL of the `.apk` asset this device should install, or null if the release has none.
  *
@@ -344,8 +355,8 @@ private fun apkAssetForThisDevice(release: JSONObject): String? {
     var a13: String? = null
     var a15: String? = null
     for (i in 0 until assets.length()) {
-        val a = assets.getJSONObject(i)
-        val name = a.getString("name")
+        val a = assets.optJSONObject(i) ?: continue
+        val name = a.optString("name")
         if (!name.endsWith(".apk", ignoreCase = true)) continue
         val url = a.optString("browser_download_url")
         if (!AppReleaseSource.isOwnAsset(url)) continue
@@ -363,7 +374,7 @@ private fun apkAssetForThisDevice(release: JSONObject): String? {
     // must have the instructions the v8.2 builds are compiled against, and the OS must be at
     // least the build's minSdk — installing below it fails at the package manager with an
     // error no user can act on, which is a worse outcome than staying on the current build.
-    val cpuOk = supportsV82Build()
+    val cpuOk = deviceSupportsV82
     val sdk = Build.VERSION.SDK_INT
     return when {
         cpuOk && sdk >= 35 -> a15 ?: a13 ?: a11 ?: legacy
@@ -407,12 +418,13 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
                 out.outputStream().use { sink ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         sink.write(buf, 0, n)
                         read += n
                         if (total > 0) {
-                            val pct = ((read * 100) / total).toInt()
+                            val pct = ((read * 100) / total).coerceIn(0L, 100L).toInt()
                             if (pct != lastPct) {
                                 lastPct = pct
                                 withContext(Dispatchers.Main) { onProgress(pct) }
@@ -421,7 +433,7 @@ private suspend fun downloadAndInstall(context: Context, info: UpdateState.Avail
                     }
                 }
             }
-            check(total <= 0 || read == total) { "APK download is incomplete" }
+            check(read > 0 && (total <= 0 || read == total)) { "APK download is incomplete" }
             val archive = checkNotNull(context.packageManager.getPackageArchiveInfo(out.path, 0)) {
                 "Downloaded file is not a valid APK"
             }
