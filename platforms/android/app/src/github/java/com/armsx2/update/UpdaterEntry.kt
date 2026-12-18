@@ -3,6 +3,8 @@ package com.armsx2.update
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -89,14 +94,21 @@ fun UpdaterEntry() {
     val downloadFailedPrefix = str("update.downloadFailed")
 
     GlassPanel(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Column(Modifier.padding(4.dp)) {
-            Text(str("update.title"), style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${str("update.currentVersion")}: ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                UpdateBubble()
+                Column {
+                    Text(str("update.title"), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${str("update.currentVersion")}: ${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             when (val s = state) {
                 is UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -119,7 +131,6 @@ fun UpdaterEntry() {
                 }
                 else -> {}
             }
-            Spacer(Modifier.height(8.dp))
             // Extracted so the controller's confirm and the touch onClick share one action, and
             // the button joins the nav registry ("update.check") — the whole updater section was
             // touch-only before.
@@ -133,8 +144,10 @@ fun UpdaterEntry() {
             Button(
                 enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading,
                 onClick = runCheck,
-                modifier = Modifier.controllerFocusable("update.check", onConfirm = runCheck),
+                modifier = Modifier.fillMaxWidth().controllerFocusable("update.check", onConfirm = runCheck),
             ) { Text(str("update.check")) }
+
+            HorizontalDivider()
 
             // Opt-in: silently check GitHub for a newer release on every app launch (default off).
             var checkOnLaunch by remember {
@@ -160,7 +173,8 @@ fun UpdaterEntry() {
     (state as? UpdateState.Available)?.let { avail ->
         AlertDialog(
             onDismissRequest = { state = UpdateState.Idle },
-            title = { Text("${str("update.available")}  ${avail.version}") },
+            icon = { UpdateBubble() },
+            title = { Text("${str("update.available")} ${avail.version}") },
             text = {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     Text(
@@ -218,6 +232,7 @@ fun AutoUpdateGate() {
         val avail = s as? UpdateState.Available
         AlertDialog(
             onDismissRequest = { if (state !is UpdateState.Downloading) state = UpdateState.Idle },
+            icon = { UpdateBubble() },
             title = {
                 Text(
                     when (state) {
@@ -263,6 +278,25 @@ fun AutoUpdateGate() {
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun UpdateBubble() {
+    val bubble = MaterialTheme.colorScheme.primaryContainer
+    val accent = MaterialTheme.colorScheme.tertiaryContainer
+    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    // Decorative only: the adjacent title announces the update action.
+    Canvas(Modifier.size(44.dp)) {
+        val unit = size.minDimension / 44f
+        fun point(x: Float, y: Float) = Offset(x * unit, y * unit)
+        drawCircle(bubble, 18.5f * unit, point(20f, 23f))
+        drawCircle(accent, 6.5f * unit, point(35.5f, 8.5f))
+        val stroke = 2.8f * unit
+        drawLine(ink, point(20f, 14f), point(20f, 26f), stroke, StrokeCap.Round)
+        drawLine(ink, point(14.5f, 21f), point(20f, 26.5f), stroke, StrokeCap.Round)
+        drawLine(ink, point(20f, 26.5f), point(25.5f, 21f), stroke, StrokeCap.Round)
+        drawLine(ink, point(14f, 32f), point(26f, 32f), stroke, StrokeCap.Round)
     }
 }
 
