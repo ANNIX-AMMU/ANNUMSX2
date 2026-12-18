@@ -1,8 +1,15 @@
 package com.armsx2
 
+import android.animation.ValueAnimator
+import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
@@ -10,30 +17,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.min
 
-/**
- * Boot splash: plays the intro video once per process, then hands off to Main. That is
- * the user's own intro when one has been chosen ([BootIntro]), else the bundled
- * res/raw/boot_intro.mp4. Tapping, the Back button, a hard timeout, and any playback error
- * all fall through to the app so a bad codec or slow decode never strands the user on a
- * black screen. The splash is opt-out via the "ui.bootLogo" preference (App settings,
- * default on) — when disabled it launches Main immediately.
- *
- * Started with [BootIntro.EXTRA_PREVIEW] it is the Preview button in App settings instead: it
- * plays regardless of the toggle and the once-per-process rule, then just closes.
- */
+/** Plays the branded cold-start animation, or a user-selected video, then hands off to Main. */
 class BootSplashActivity : ComponentActivity() {
     private var launchedMain = false
     private var preview = false
     private var rootView: View? = null
     private val timeoutRunnable = Runnable { launchMainAndFinish() }
-    // True while a user-chosen intro is the one playing. Cleared if it fails and we fall back.
-    private var playingCustom = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The manifest theme (Theme.ARMSX2.Boot) already paints the window black,
-        // matching the video's black FrameLayout — no per-theme override, so a
-        // light-mode device never flashes white before the first decoded frame.
+        // The black boot theme matches both the branded view and the custom video background.
         super.onCreate(savedInstanceState)
         applyImmersiveUi()
 
@@ -50,59 +44,50 @@ class BootSplashActivity : ComponentActivity() {
             override fun handleOnBackPressed() = launchMainAndFinish()
         })
 
+        val custom = BootIntro.customFile(this).takeIf { it.length() > 0L }
+        if (custom == null) {
+            showBrandedIntro()
+            return
+        }
+
         setContentView(R.layout.activity_boot_splash)
         rootView = findViewById(R.id.boot_splash_root)
-        val videoView = findViewById<VideoView?>(R.id.boot_splash_video)
+        val video = findViewById<VideoView>(R.id.boot_splash_video)
         rootView?.apply {
             setOnClickListener { launchMainAndFinish() }
             postDelayed(timeoutRunnable, HARD_TIMEOUT_MS)
         }
-        if (videoView != null) {
-            val bundled = Uri.parse("android.resource://$packageName/${R.raw.boot_intro}")
-            videoView.setOnClickListener { launchMainAndFinish() }
-            // The user's own intro when one is on disk. Checked by file, not by preference:
-            // Main has not initialised its prefs yet, and the file is the ground truth anyway.
-            val custom = BootIntro.customFile(this).takeIf { it.length() > 0L }
-            if (custom != null) {
-                playingCustom = true
-                videoView.setVideoPath(custom.absolutePath)
-            } else {
-                videoView.setVideoURI(bundled)
-            }
-            videoView.setOnPreparedListener { mp ->
-                mp.isLooping = false
-                if (playingCustom) {
-                    // A chosen intro may run longer than the bundled one, and the hard timeout
-                    // would cut it off mid-play. That timeout exists to catch a decode that never
-                    // starts; once prepared, playback is proven, so give the video its own length
-                    // (capped, in case a file misreports it) before the backstop fires. The
-                    // bundled path is left exactly as it was.
-                    rootView?.removeCallbacks(timeoutRunnable)
-                    val runFor = (mp.duration.toLong().coerceAtLeast(0L) + 2_000L)
-                        .coerceIn(HARD_TIMEOUT_MS, CUSTOM_MAX_MS)
-                    rootView?.postDelayed(timeoutRunnable, runFor)
-                }
-                videoView.start()
-            }
-            videoView.setOnCompletionListener { launchMainAndFinish() }
-            videoView.setOnErrorListener { _, _, _ ->
-                if (playingCustom) {
-                    // A chosen file the device cannot decode falls back to the stock intro
-                    // rather than skipping, so a bad pick is visible as "not my video" instead
-                    // of the intro silently vanishing. With a fresh hard timeout, since the
-                    // failed attempt may already have spent part of it.
-                    playingCustom = false
-                    rootView?.removeCallbacks(timeoutRunnable)
-                    rootView?.postDelayed(timeoutRunnable, HARD_TIMEOUT_MS)
-                    videoView.setVideoURI(bundled)
-                } else {
-                    launchMainAndFinish()
-                }
-                true
-            }
-        } else {
-            launchMainAndFinish()
+        video.setOnClickListener { launchMainAndFinish() }
+        video.setOnPreparedListener { player ->
+            player.isLooping = false
+            rootView?.removeCallbacks(timeoutRunnable)
+            val runFor = (player.duration.toLong().coerceAtLeast(0L) + 2_000L)
+                .coerceIn(HARD_TIMEOUT_MS, CUSTOM_MAX_MS)
+            rootView?.postDelayed(timeoutRunnable, runFor)
+            video.start()
         }
+        val videoRoot = rootView
+        video.setOnCompletionListener { if (rootView === videoRoot) launchMainAndFinish() }
+        video.setOnErrorListener { _, _, _ ->
+            if (!launchedMain && rootView === videoRoot) showBrandedIntro()
+            true
+        }
+        video.setVideoPath(custom.absolutePath)
+    }
+
+    private fun showBrandedIntro() {
+        rootView?.removeCallbacks(timeoutRunnable)
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        // Respect disabled system animations. Preview still shows a static title briefly.
+        if (!animate && !preview) {
+            launchMainAndFinish()
+            return
+        }
+        val view = AnnStartupView(this, animate, BRAND_DURATION_MS)
+        rootView = view
+        view.setOnClickListener { launchMainAndFinish() }
+        setContentView(view)
+        view.postDelayed(timeoutRunnable, if (animate) BRAND_DURATION_MS else STATIC_PREVIEW_MS)
     }
 
     override fun onDestroy() {
@@ -164,8 +149,75 @@ class BootSplashActivity : ComponentActivity() {
 
     private companion object {
         var playedThisProcess = false
+        const val BRAND_DURATION_MS = 1_050L
+        const val STATIC_PREVIEW_MS = 650L
         const val HARD_TIMEOUT_MS = 6000L
         // Longest a custom intro may hold the app. Tap and Back always skip sooner.
         const val CUSTOM_MAX_MS = 60_000L
+    }
+}
+
+/** Canvas-only intro: no graphics assets, media decoder, or network required. */
+private class AnnStartupView(context: Context, private val animate: Boolean, private val durationMs: Long) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pill = RectF()
+    private val startedAt = SystemClock.uptimeMillis()
+    private val bold = Typeface.create("sans-serif", Typeface.BOLD)
+
+    init {
+        contentDescription = "ANNUMSX2"
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(Color.BLACK)
+        val progress = if (animate) ((SystemClock.uptimeMillis() - startedAt).toFloat() / durationMs).coerceIn(0f, 1f) else 1f
+        val enter = (progress * 2.6f).coerceAtMost(1f)
+        val ease = 1f - (1f - enter) * (1f - enter) * (1f - enter)
+        val scale = min(width, height) / 400f
+        if (scale <= 0f) return
+        canvas.save()
+        canvas.translate(width / 2f, height / 2f)
+        canvas.scale(scale, scale)
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.rgb(23, 32, 59)
+        paint.alpha = (225 * ease).toInt()
+        val radius = 37f + 19f * ease
+        canvas.drawCircle(-10f * ease, -47f, radius, paint)
+        paint.color = Color.rgb(101, 225, 233)
+        paint.alpha = (224 * ease).toInt()
+        canvas.drawCircle(52f + 10f * ease, -89f + 7f * ease, 11f + 4f * ease, paint)
+        paint.color = Color.rgb(169, 147, 255)
+        paint.alpha = (232 * ease).toInt()
+        canvas.drawCircle(-62f, -5f - 8f * ease, 7f, paint)
+
+        // Crossed, pill-shaped strokes give the intro the same soft geometry as the updater badge.
+        paint.color = Color.rgb(142, 228, 244)
+        paint.alpha = (255 * ease).toInt()
+        pill.set(-37f, -53f, 19f, -41f)
+        canvas.save()
+        canvas.rotate(45f, -9f, -47f)
+        canvas.drawRoundRect(pill, 6f, 6f, paint)
+        canvas.restore()
+        canvas.save()
+        canvas.rotate(-45f, -9f, -47f)
+        canvas.drawRoundRect(pill, 6f, 6f, paint)
+        canvas.restore()
+
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = bold
+        paint.textSize = 38f
+        paint.color = Color.WHITE
+        paint.alpha = (255 * ease).toInt()
+        canvas.drawText("ANNUMSX2", 0f, 61f + 9f * (1f - ease), paint)
+        paint.strokeWidth = 3f
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = Color.rgb(124, 201, 231)
+        paint.alpha = (190 * ease).toInt()
+        if (animate) canvas.drawLine(-40f, 81f, -40f + 80f * progress, 81f, paint)
+        canvas.restore()
+        if (animate && progress < 1f) postInvalidateOnAnimation()
     }
 }
